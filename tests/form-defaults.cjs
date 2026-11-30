@@ -14,24 +14,27 @@ test('vehicle selection fills shared fields, offers labs and leaves test identit
  assert.equal(field('C15').value,'Vehicle A');assert.equal(field('C14').value,'Example manufacturer');assert.equal(field('C66').value,'0.745');assert.equal(field('C17').value,'');assert.equal(field('E99').value,'');assert.equal(field('C5').value,id);
  assert.equal(field('C9').tagName,'SELECT');assert.deepEqual([...field('C9').options].map(o=>o.value),['','Iran Standard & Quality Inspection Co. (ISQI)','AIRIC Emission Lab EURO V']);
  assert.equal(d.activeElement,picker);
- assert.match(d.getElementById('vehiclePresetSources').textContent,/old-a/);
+ const copiedFields=d.getElementById('vehiclePresetSources');
+ assert.deepEqual([...copiedFields.querySelectorAll('th')].map(th=>th.textContent),['Field','Copied value']);
+ assert.match(copiedFields.textContent,/Example manufacturer/);
+ assert.doesNotMatch(copiedFields.textContent,/old-a/);
+ assert.equal(d.getElementById('vehiclePresetNotice'),null);
  field('C14').value='My manual change';picker.dispatchEvent(new w.Event('change',{bubbles:true}));assert.equal(field('C14').value,'My manual change');
  w.dispatchEvent(new w.CustomEvent('bamco:central-reconnecting',{detail:{message:'Reconnecting'}}));assert.equal(d.getElementById('testDialog').open,true);assert.equal(field('C14').value,'My manual change');
  w.dispatchEvent(new w.CustomEvent('bamco:central-ready'));await tick();assert.equal(field('C14').value,'My manual change');assert.equal(d.getElementById('testDialog').open,true);
 });
 test('latest test date wins, empty and placeholder fields fall back to older tests of the same vehicle',async t=>{
  const records=[
-  {id:'older',updatedAt:'2026-11-11',cells:{C6:'1405/05/01',C15:'Vehicle A',C14:'Older maker',C30:'Automatic',C66:'0.750',C27:'1,500',C94:'-0.25',C18:'\\t—',C110:'\\t1,250',C82:'Older cycle'}},
+  {id:'older',updatedAt:'2026-11-11',cells:{C6:'1405/05/01',C15:'Vehicle A',C14:'Older maker',C30:'Automatic',C66:'0.750',C27:'1,500',C50:'2.2',C93:215.7,C94:'-0.25',C95:0.041,C18:'\\t—',C110:'\\t1,250',C82:'Older cycle'}},
   {id:'latest',updatedAt:'2026-11-01',cells:{C6:'1405/07/14',C15:'Vehicle A',C14:'New maker',C30:'AT',C66:'0.745',C27:'',C94:0,C110:'N/A',C82:'Custom saved cycle',C123:1,C83:4,C84:7,C19:600,C17:'PRIVATE-VIN',C151:'Pass'}},
   {id:'unrelated',cells:{C6:'1405/08/01',C15:'Vehicle B',C18:2026,C27:9000}},
   {id:'demo',demo:true,cells:{C15:'DEMO',C9:'Demo lab'}}
  ];
  const dom=await setup(records);t.after(()=>dom.window.close());const w=dom.window,d=w.document;
  const preset=w.EmissionVehicleDefaults.build(records).defaults('vehicle a');
- assert.equal(preset.cells.C14,'New maker');assert.equal(preset.cells.C30,'AT');assert.equal(preset.cells.C66,.745);assert.equal(preset.cells.C27,1500);assert.equal(preset.cells.C94,0);assert.equal(preset.cells.C110,1250);assert.equal(preset.cells.C18,undefined);
- assert.equal(preset.sources.C27.id,'older');assert.equal(preset.sources.C66.id,'latest');
- for(const field of ['C5','C6','C9','C17','C19','C83','C84','C151'])assert.equal(preset.cells[field],undefined);
- d.getElementById('createTest').click();const picker=d.getElementById('vehiclePreset');assert.equal([...picker.options].some(o=>o.value==='DEMO'),false);picker.value='Vehicle A';picker.dispatchEvent(new w.Event('change',{bubbles:true}));assert.equal(d.querySelector('[data-key="cells.C82"]').value,'Custom saved cycle');assert.equal(d.querySelector('[data-key="cells.C94"]').value,'0');
+ assert.equal(preset.cells.C14,'New maker');assert.equal(preset.cells.C30,'AT');assert.equal(preset.cells.C66,.745);assert.equal(preset.cells.C27,1500);assert.equal(preset.cells.C110,1250);assert.equal(preset.cells.C18,undefined);
+ for(const field of ['C5','C6','C9','C17','C19','C50','C83','C84','C93','C94','C95','C151'])assert.equal(preset.cells[field],undefined);
+ d.getElementById('createTest').click();const picker=d.getElementById('vehiclePreset');assert.equal([...picker.options].some(o=>o.value==='DEMO'),false);picker.value='Vehicle A';picker.dispatchEvent(new w.Event('change',{bubbles:true}));assert.equal(d.querySelector('[data-key="cells.C82"]').value,'Custom saved cycle');for(const field of ['C50','C93','C94','C95'])assert.equal(d.querySelector('[data-key="cells.'+field+'"]').value,'');
 });
 test('switching vehicles replaces previous defaults without carrying VIN or overwriting user input',async t=>{
  const dom=await setup([{id:'a',cells:{C15:'Vehicle A',C14:'Maker A',C27:'1000',C110:'1250'}},{id:'b',cells:{C15:'Vehicle B',C14:'Maker B'}}]);t.after(()=>dom.window.close());const w=dom.window,d=w.document;

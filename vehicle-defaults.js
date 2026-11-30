@@ -5,8 +5,8 @@
  const key=value=>text(value).normalize('NFKC').replace(/[\s\u200c_-]+/g,' ').toLocaleLowerCase('en-US');
  const present=value=>text(value)!==''&&!/^(?:[-–—]+|n\/?a|null|undefined)$/i.test(text(value));
  // Vehicle specifications and reusable test settings, never identity or measured results.
- const fields=['C14','C16','C18','C21','C24','C25','C26','C27','C28','C29','C30','C31','C33','C35','C36','C37','C50','C65','C66','C67','C82','C85','C89','C92','C93','C94','C95','C110','C123','C124','C125','C126','C134','C135'];
- const numeric=new Set(['C27','C28','C29','C66','C85','C92','C93','C94','C95','C110','C123','C124','C125','C126','C134','C135']);
+ const fields=['C14','C16','C18','C21','C24','C25','C26','C27','C28','C29','C30','C31','C33','C35','C36','C37','C65','C66','C67','C82','C85','C89','C92','C110','C123','C124','C125','C126','C134','C135'];
+ const numeric=new Set(['C27','C28','C29','C66','C85','C92','C110','C123','C124','C125','C126','C134','C135']);
  const laboratories=[
   {value:'Iran Standard & Quality Inspection Co. (ISQI)',label:'ISQI — Iran Standard & Quality Inspection Co. (ISQI)',aliases:['ISQI Vehicle Emission Test & Research Center']},
   {value:'AIRIC Emission Lab EURO V',label:'SAIPA — AIRIC Emission Lab EURO V',aliases:[]}
@@ -33,15 +33,15 @@
  function build(records){
   const rows=records.filter(row=>!row.demo).slice().sort((a,b)=>dateRank(b)-dateRank(a)||text(b.updatedAt||b.updated_at).localeCompare(text(a.updatedAt||a.updated_at))),models=unique(rows.map(model));
   return {models,laboratories:laboratories.map(({value,label})=>({value,label})),defaults(selected){
-   const matches=rows.filter(row=>key(model(row))===key(selected)),cells={},sources={};
+   const matches=rows.filter(row=>key(model(row))===key(selected)),cells={};
    for(const field of fields){
     for(const row of matches){
      const value=field==='C110'?mass(row):clean(field,row.cells?.[field]);
      if(value==='')continue;
-     cells[field]=value;sources[field]={id:row.cells?.C5||row.id,date:row.cells?.C6||row.date||''};break;
+     cells[field]=value;break;
     }
    }
-   return {model:models.find(value=>key(value)===key(selected))||text(selected),cells,sources};
+   return {model:models.find(value=>key(value)===key(selected))||text(selected),cells};
   }};
  }
  window.EmissionVehicleDefaults=Object.freeze({build,laboratory});

@@ -114,7 +114,7 @@
  function vehiclePicker(){
   if(!['create','edit'].includes(mode))return '';
   const models=references().models,current=String(draft.cells?.C15||draft.model||'').trim();if(current&&!models.includes(current))models.unshift(current);
-  return '<section class="vehicle-preset"><label for="vehiclePreset">Vehicle type</label><select id="vehiclePreset"><option value="">Select a vehicle…</option>'+models.map(model=>'<option value="'+esc(model)+'" '+(model===current?'selected':'')+'>'+esc(model)+'</option>').join('')+'</select><p class="field-hint">Fill specifications and test settings from the latest saved tests of this vehicle. Empty fields use the most recent available value. Review and edit the copied values for this test. For a new vehicle, enter its model below.</p><p id="vehiclePresetNotice" role="status" aria-live="polite"></p><details id="vehiclePresetSources" class="preset-sources" hidden><summary>View copied fields and source tests</summary><div></div></details></section>';
+  return '<section class="vehicle-preset"><label for="vehiclePreset">Vehicle type</label><select id="vehiclePreset"><option value="">Select a vehicle…</option>'+models.map(model=>'<option value="'+esc(model)+'" '+(model===current?'selected':'')+'>'+esc(model)+'</option>').join('')+'</select><details id="vehiclePresetSources" class="preset-sources" hidden><summary>View copied fields</summary><div></div></details></section>';
  }
  function refreshReferenceOptions(){
   if(!draft)return;const catalog=references();
@@ -131,9 +131,9 @@
   autoFilled={};const copied=[];
   for(const [key,value] of Object.entries(preset.cells)){if(String(draft.cells[key]??'').trim()===''){draft.cells[key]=clone(value);autoFilled[key]=clone(value);copied.push(key);}}
   document.querySelectorAll('#dialogBody [data-key]').forEach(el=>{const value=getPath(draft,el.dataset.key);if(el.tagName==='SELECT'&&value!=null&&value!==''&&![...el.options].some(option=>option.value===String(value)))el.add(new Option(String(value),String(value)));el.value=value??'';});
-  refreshCalculations();$('vehiclePresetNotice').textContent=copied.length+' fields filled from previous '+preset.model+' tests. Your existing entries were kept. All copied values can be edited.';
+  refreshCalculations();
   const sources=$('vehiclePresetSources'),labels=Object.fromEntries(GROUPS.flatMap(([,fields])=>fields.map(([path,label])=>[path,label])));sources.hidden=!copied.length;
-  sources.querySelector('div').innerHTML='<table><thead><tr><th>Field</th><th>Copied value</th><th>Source test · date</th></tr></thead><tbody>'+copied.map(key=>'<tr><td>'+esc(labels['cells.'+key]||key)+'</td><td>'+esc(preset.cells[key])+'</td><td>'+esc(preset.sources[key].id)+' · '+esc(preset.sources[key].date)+'</td></tr>').join('')+'</tbody></table>';
+  sources.querySelector('div').innerHTML='<table><thead><tr><th>Field</th><th>Copied value</th></tr></thead><tbody>'+copied.map(key=>'<tr><td>'+esc(labels['cells.'+key]||key)+'</td><td>'+esc(preset.cells[key])+'</td></tr>').join('')+'</tbody></table>';
  }
  function focusFormStart(){
   const body=$('dialogBody');
