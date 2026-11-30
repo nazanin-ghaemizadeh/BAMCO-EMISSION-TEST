@@ -88,7 +88,7 @@
   const scales=extra.scales||{x:{grid:{display:false}},y:{beginAtZero:extra.beginAtZero!==false,title:{display:true,text:unit},grid:{color:'#e7eeea'}}};
   if(type!=='scatter'){scales.x??={};scales.x.ticks={...scales.x.ticks,display:false}}
   const font={family:'Times New Roman',size:12};for(const axis of Object.values(scales)){if(!axis||typeof axis!=='object')continue;axis.ticks={...axis.ticks,font:{...font,...axis.ticks?.font}};axis.title={...(axis.title||{}),font}}
-  const chart=new Chart($(id),{type,data:{labels,datasets:datasets.map((d,i)=>({borderWidth:2,tension:.22,pointRadius:type==='scatter'?4:3,backgroundColor:d.backgroundColor||COLORS[i%COLORS.length],borderColor:d.borderColor||COLORS[i%COLORS.length],...d}))},options:{responsive:true,maintainAspectRatio:false,animation:false,devicePixelRatio:Math.min(window.devicePixelRatio||1,1.5),events:['click'],interaction:{mode:'nearest',intersect:true},plugins:{legend:{display:extra.showLegend!==false,position:'bottom',labels:{usePointStyle:true,boxWidth:8,font}},tooltip:{backgroundColor:'#173b38',padding:11,cornerRadius:8,titleFont:font,bodyFont:font,callbacks:{
+  const chart=new Chart($(id),{type,data:{labels,datasets:datasets.map((d,i)=>({borderWidth:2,tension:.22,pointRadius:type==='scatter'?4:3,backgroundColor:d.backgroundColor||COLORS[i%COLORS.length],borderColor:d.borderColor||COLORS[i%COLORS.length],...d}))},options:{responsive:true,maintainAspectRatio:false,animation:false,devicePixelRatio:Math.min(window.devicePixelRatio||1,1.5),events:['click'],interaction:{mode:'nearest',intersect:true},plugins:{legend:{display:extra.showLegend!==false,position:'bottom',labels:{usePointStyle:true,boxWidth:8,font}},tooltip:{filter:item=>!item.dataset.regression,backgroundColor:'#173b38',padding:11,cornerRadius:8,titleFont:font,bodyFont:font,callbacks:{
    title(items){const item=items[0];return item?.dataset.meta?.[item.dataIndex]?.id||item?.label||''},
    label(c){
     const meta=c.dataset.meta?.[c.dataIndex],lines=[c.dataset.label+': '+fmt(c.parsed.y,5)+(unit?' '+unit:'')];
@@ -118,7 +118,32 @@
   scatterByVehicle('mileageRelation',list,state.mileagePollutant,r=>r.mileage,'Mileage (km)');scatterByVehicle('temperatureRelation',list,state.temperaturePollutant,r=>r.temperature,'Mean ambient temperature (°C)');
   environmentChart('temperatureEnvironment',list,'temp1','temp2','°C',[20,30],'R83: 20–30 °C');environmentChart('humidityEnvironment',list,'humidity1','humidity2','g/kg dry air',[5.5,12.2],'R83: 5.5 < H ≤ 12.2');environmentChart('pressureEnvironment',list,'pressure1','pressure2','kPa',null,'Pressure recorded');
  }
- function scatterByVehicle(id,list,p,xValue,xLabel){const vehicles=[...new Set(list.map(r=>r.model))];make(id,'scatter',[],vehicles.map((vehicle,i)=>{const points=list.filter(r=>r.model===vehicle&&xValue(r)!=null&&phaseValue(r,p,'combined')!=null);return {label:vehicle,data:points.map(r=>({x:xValue(r),y:phaseValue(r,p,'combined')})),backgroundColor:COLORS[i%COLORS.length],borderColor:COLORS[i%COLORS.length],meta:points.map(r=>meta(r,p))}}),UNIT[p],{scales:{x:{type:'linear',title:{display:true,text:xLabel}},y:{beginAtZero:true,title:{display:true,text:p+' ('+UNIT[p]+')'}}}})}
+ function regressionSegment(points){
+  if(points.length<2)return [];
+  const xs=points.map(point=>point.x),ys=points.map(point=>point.y);
+  const meanX=average(xs),meanY=average(ys);
+  const spread=xs.reduce((sum,x)=>sum+(x-meanX)**2,0);
+  if(!spread)return [];
+  const slope=xs.reduce((sum,x,i)=>sum+(x-meanX)*(ys[i]-meanY),0)/spread;
+  return [Math.min(...xs),Math.max(...xs)].map(x=>({x,y:meanY+slope*(x-meanX)}));
+ }
+ function scatterByVehicle(id,list,p,xValue,xLabel){
+  const vehicles=[...new Set(list.map(r=>r.model))];
+  const datasets=vehicles.flatMap((vehicle,i)=>{
+   const records=list.filter(r=>r.model===vehicle&&xValue(r)!=null&&phaseValue(r,p)!=null);
+   const points=records.map(r=>({x:xValue(r),y:phaseValue(r,p)}));
+   const color=COLORS[i%COLORS.length];
+   const measured={label:vehicle,data:points,backgroundColor:color,borderColor:color,meta:records.map(r=>meta(r,p))};
+   const fitted=regressionSegment(points);
+   if(!fitted.length)return [measured];
+   return [measured,{
+    label:vehicle+' · Linear fit',data:fitted,backgroundColor:color,borderColor:color,
+    showLine:true,borderDash:[7,5],tension:0,pointRadius:0,pointHoverRadius:0,pointHitRadius:0,
+    order:1,regression:true
+   }];
+  });
+  make(id,'scatter',[],datasets,UNIT[p],{scales:{x:{type:'linear',title:{display:true,text:xLabel}},y:{beginAtZero:true,title:{display:true,text:p+' ('+UNIT[p]+')'}}}});
+ }
  function environmentChart(id,list,k1,k2,unit,band,label){
   const first=list.map(r=>r[k1]),second=list.map(r=>r[k2]);
   const values=[...first,...second].filter(v=>v!=null&&Number.isFinite(Number(v))).map(Number);
