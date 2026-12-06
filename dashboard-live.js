@@ -82,17 +82,16 @@
   const lines=[];for(const entry of entries){if(entry.value==null||lines.some(x=>x.value===entry.value))continue;lines.push(entry)}
   return {id:'limitLines'+lines.map(x=>x.value).join('-'),afterDatasetsDraw(chart){const y=chart.scales.y,area=chart.chartArea;if(!y||!area)return;const ctx=chart.ctx;ctx.save();lines.forEach((line,index)=>{const py=y.getPixelForValue(line.value);if(py<area.top||py>area.bottom)return;const color=index?'#9a6672':'#c16f2a',label=(line.category?line.category+' ':'')+'Limit '+fmt(line.value,4)+' '+unit;ctx.strokeStyle=color;ctx.lineWidth=2;ctx.setLineDash([7,5]);ctx.beginPath();ctx.moveTo(area.left,py);ctx.lineTo(area.right,py);ctx.stroke();ctx.setLineDash([]);ctx.font='11px "Times New Roman"';const width=ctx.measureText(label).width+10,x=Math.max(area.left+4,area.right-width-4),textY=Math.max(area.top+12,py-6);ctx.fillStyle='rgba(255,255,255,.9)';ctx.fillRect(x-4,textY-11,width,15);ctx.fillStyle=color;ctx.fillText(label,x,textY)});ctx.restore()}};
  }
- function predictionBars(){return {id:'predictionIntervals',beforeDatasetsDraw(chart){
+ // Decorative halo only; its radius does not represent statistical uncertainty.
+ function forecastHalos(){return {id:'forecastHalos',beforeDatasetsDraw(chart){
   const {ctx,chartArea:a,scales:{x,y}}=chart;if(!a||!x||!y)return;
-  ctx.save();ctx.beginPath();ctx.rect(a.left,a.top,a.width,a.height);ctx.clip();ctx.strokeStyle=FORECAST_COLOR;ctx.lineWidth=1.3;ctx.setLineDash([]);
-  chart.data.datasets.forEach((dataset,i)=>{if(!chart.isDatasetVisible(i))return;for(const point of dataset.data){const interval=point?.predictionInterval;if(!interval||interval.error)continue;const px=x.getPixelForValue(point.x),top=y.getPixelForValue(interval.upper),bottom=y.getPixelForValue(interval.lower);ctx.beginPath();ctx.moveTo(px,top);ctx.lineTo(px,bottom);for(const py of [top,bottom]){ctx.moveTo(px-5,py);ctx.lineTo(px+5,py);}ctx.stroke();}});ctx.restore();
+  ctx.save();ctx.beginPath();ctx.rect(a.left,a.top,a.width,a.height);ctx.clip();
+  chart.data.datasets.forEach((dataset,i)=>{if(!chart.isDatasetVisible(i))return;for(const point of dataset.data){if(!point?.forecastPoint)continue;const px=x.getPixelForValue(point.x),py=y.getPixelForValue(point.y),gradient=ctx.createRadialGradient(px,py,3,px,py,17);gradient.addColorStop(0,'rgba(214,40,40,.28)');gradient.addColorStop(1,'rgba(214,40,40,0)');ctx.fillStyle=gradient;ctx.beginPath();ctx.arc(px,py,17,0,Math.PI*2);ctx.fill();}});ctx.restore();
  }}}
  function make(id,type,labels,datasets,unit,extra={}){
   const valid=datasets.some(d=>Array.isArray(d.data)&&d.data.some(v=>v!=null&&(typeof v!=='object'||(v.x!=null&&v.y!=null))));if(!valid)return emptyCanvas(id);
   if(!window.Chart)return emptyCanvas(id,'Chart library failed to load; please refresh.');
   const scales=extra.scales||{x:{grid:{display:false}},y:{beginAtZero:extra.beginAtZero!==false,title:{display:true,text:unit},grid:{color:'#e7eeea'}}};
-  const intervals=datasets.flatMap(d=>d.data||[]).map(p=>p?.predictionInterval).filter(p=>p&&!p.error);
-  if(intervals.length){const lower=Math.min(...intervals.map(p=>p.lower)),upper=Math.max(...intervals.map(p=>p.upper)),pad=Math.max((upper-lower)*.025,Math.abs(upper)*.005,1e-8),axis=scales.y;axis.suggestedMin=Math.min(axis.suggestedMin??lower,lower-pad);axis.suggestedMax=Math.max(axis.suggestedMax??upper,upper+pad);if(axis.min!=null)axis.min=Math.min(axis.min,lower-pad);if(axis.max!=null)axis.max=Math.max(axis.max,upper+pad);}
   if(type!=='scatter'){scales.x??={};scales.x.ticks={...scales.x.ticks,display:false}}
   const font={family:'Times New Roman',size:12};for(const axis of Object.values(scales)){if(!axis||typeof axis!=='object')continue;axis.ticks={...axis.ticks,font:{...font,...axis.ticks?.font}};axis.title={...(axis.title||{}),font}}
   const chart=new Chart($(id),{type,data:{labels,datasets:datasets.map((d,i)=>({borderWidth:2,tension:.22,pointRadius:type==='scatter'?4:3,backgroundColor:d.backgroundColor||COLORS[i%COLORS.length],borderColor:d.borderColor||COLORS[i%COLORS.length],...d}))},options:{responsive:true,maintainAspectRatio:false,animation:false,devicePixelRatio:Math.min(window.devicePixelRatio||1,1.5),events:['click'],interaction:{mode:'nearest',intersect:true},plugins:{legend:{onClick:()=>{},display:extra.showLegend!==false,position:'bottom',labels:{usePointStyle:true,boxWidth:8,font}},tooltip:{filter:item=>!item.dataset.regression,backgroundColor:'#173b38',padding:11,cornerRadius:8,titleFont:font,bodyFont:font,callbacks:{
@@ -100,7 +99,6 @@
    label(c){
     const meta=c.dataset.meta?.[c.dataIndex],lines=[c.dataset.label+': '+fmt(c.parsed.y,5)+(unit?' '+unit:'')];
     if(type==='scatter')lines.push(scales.x.title.text+': '+fmt(c.parsed.x,4));
-    const interval=c.raw?.predictionInterval;if(interval){if(interval.error)lines.push(interval.error);else lines.push('95% prediction interval','Lower: '+fmt(interval.lower,5)+(unit?' '+unit:''),'Upper: '+fmt(interval.upper,5)+(unit?' '+unit:''),'n = '+interval.n+'; residual df = '+interval.df,'Assumes independent, normally distributed errors with constant variance');}
     if(meta?.details)lines.push(...meta.details);
     if(meta?.date)lines.push('Date: '+meta.date);
     if(meta?.vehicle&&meta.vehicle!==c.dataset.label)lines.push('Vehicle: '+meta.vehicle);
@@ -108,7 +106,7 @@
     if(meta?.limit!=null)lines.push('Limit: '+fmt(meta.limit,4)+' '+UNIT[meta.pollutant]);
     return lines;
    }
-  }}},scales,...extra.options},plugins:[...(extra.plugins||[]),predictionBars()]});charts.push(chart);return chart;
+  }}},scales,...extra.options},plugins:[...(extra.plugins||[]),forecastHalos()]});charts.push(chart);return chart;
  }
  function meta(r,p){return {id:r.id,date:r.date,vehicle:r.model,category:r.category,pollutant:p,limit:p?limitValue(r,p):null}}
  function thinBars(id,list,p,phase,label){
@@ -125,7 +123,7 @@
   const fit=window.EmissionRegression.fit(points,method);if(fit.error)return [];
   const curve=Array.from({length:41},(_,i)=>{const x=fit.min+(fit.max-fit.min)*i/40;return {x,y:fit.predict(x)}}),series=[fitDataset(label+' · '+window.EmissionRegression.labels[method],curve,fit,FORECAST_COLOR)];
   const x=nextX??fit.max+Math.max((fit.max-fit.min)*.05,Math.abs(fit.max)*.01,.01),y=fit.predict(x);
-  if(Number.isFinite(y)&&y>=0)series.push({label:label+' · Forecast',data:[{x:fit.max,y:fit.predict(fit.max)},{x,y,predictionInterval:fit.predictionInterval(x)}],borderColor:FORECAST_COLOR,backgroundColor:FORECAST_COLOR,borderWidth:1,borderDash:[],showLine:true,tension:0,pointRadius:[0,5],meta:[{id:'Fitted estimate',vehicle},{id:'Forecast',vehicle,details:[window.EmissionRegression.labels[method],xLabel+': '+fmt(x,5),'Estimate outside the observed range']}]});
+  if(Number.isFinite(y)&&y>=0)series.push({label:label+' · Forecast',data:[{x:fit.max,y:fit.predict(fit.max)},{x,y,forecastPoint:true}],borderColor:FORECAST_COLOR,backgroundColor:FORECAST_COLOR,borderWidth:1,borderDash:[],showLine:true,tension:0,pointRadius:[0,5],meta:[{id:'Fitted estimate',vehicle},{id:'Forecast',vehicle,details:[window.EmissionRegression.labels[method],xLabel+': '+fmt(x,5),'Estimate outside the observed range']}]});
   return series;
  }
  function drawMass(list){
@@ -138,7 +136,7 @@
    const records=chronological(list.filter(r=>r.model===vehicle)),color=COLORS[i%COLORS.length],points=records.map((r,j)=>({x:j+1,y:phaseValue(r,p)})),fit=window.EmissionRegression.fit(points,state.forecast);
    datasets.push({label:vehicle,data:points,backgroundColor:color,borderColor:color,showLine:true,tension:0,meta:records.map(r=>meta(r,p))});notes.push(fitLabel(vehicle,fit));
    if(!fit.error){const next=records.length+1,prediction=fit.predict(next),curveEnd=Number.isFinite(prediction)&&prediction>=0?next:fit.max,curve=Array.from({length:81},(_,j)=>{const x=fit.min+(curveEnd-fit.min)*j/80;return {x,y:fit.predict(x)}});datasets.push(fitDataset(vehicle+' · '+window.EmissionRegression.labels[state.forecast],curve,fit,color));
-    if(Number.isFinite(prediction)&&prediction>=0){datasets.push({label:vehicle+' · Next test forecast',data:[{x:next,y:prediction,predictionInterval:fit.predictionInterval(next)}],showLine:false,tension:0,borderDash:[],borderWidth:1,pointStyle:'circle',pointRadius:5,borderColor:FORECAST_COLOR,backgroundColor:FORECAST_COLOR,meta:[{id:'Next test forecast',vehicle,details:[window.EmissionRegression.labels[state.forecast],'Estimate based on recorded tests']} ]});}else notes.push(vehicle+': forecast outside the physical range; not displayed.');
+    if(Number.isFinite(prediction)&&prediction>=0){datasets.push({label:vehicle+' · Next test forecast',data:[{x:next,y:prediction,forecastPoint:true}],showLine:false,tension:0,borderDash:[],borderWidth:1,pointStyle:'circle',pointRadius:5,borderColor:FORECAST_COLOR,backgroundColor:FORECAST_COLOR,meta:[{id:'Next test forecast',vehicle,details:[window.EmissionRegression.labels[state.forecast],'Estimate based on recorded tests']} ]});}else notes.push(vehicle+': forecast outside the physical range; not displayed.');
    }
   });
   make('timeTrend','scatter',[],datasets,UNIT[p],{scales:{x:{type:'linear',title:{display:true,text:'Test sequence within each vehicle'},ticks:{precision:0}},y:{beginAtZero:true,title:{display:true,text:p+' ('+UNIT[p]+')'}}}});fitNote('timeTrend',notes);
@@ -168,7 +166,7 @@
     const details=(result)=>['Combined CO₂: '+fmt(result.co2,5)+' g/km','Stage '+stage+' grade: '+result.grade,...result.bands.map(b=>b.name+': '+(b.low===0?'0 ≤ ':fmt(b.low,5)+' < ')+'CO₂ ≤ '+fmt(b.high,5)+' g/km')];
     datasets.push({label:'Stage '+stage,data:points,showLine:true,tension:0,borderColor:color,backgroundColor:color,pointRadius:5,meta:entries.map(e=>({...meta(e.r),details:details(e.result)}))});
     const fit=window.EmissionRegression.fit(records.map((r,i)=>({x:i+1,y:window.EmissionGrades.combined(r)})),state.gradeForecast);
-    if(!fit.error&&entries.length){const latest=entries.at(-1),next=records.length+1,predicted=fit.predict(next);if(predicted>=0&&Number.isFinite(predicted)){const result={...latest.result,co2:predicted,grade:window.EmissionGrades.classify(predicted,latest.result.values)};datasets.push({label:'Stage '+stage+' · Forecast',data:[points.at(-1),{x:next,y:predicted,predictionInterval:fit.predictionInterval(next)}],showLine:true,tension:0,borderColor:FORECAST_COLOR,backgroundColor:FORECAST_COLOR,borderWidth:1,borderDash:[],pointStyle:'circle',pointRadius:[0,5],meta:[{...meta(latest.r),details:details(latest.result)},{id:'Next test forecast',vehicle,details:[...details(result),'Assumes limits from '+latest.r.id]}]});}}
+    if(!fit.error&&entries.length){const latest=entries.at(-1),next=records.length+1,predicted=fit.predict(next);if(predicted>=0&&Number.isFinite(predicted)){const result={...latest.result,co2:predicted,grade:window.EmissionGrades.classify(predicted,latest.result.values)};datasets.push({label:'Stage '+stage+' · Forecast',data:[points.at(-1),{x:next,y:predicted,forecastPoint:true}],showLine:true,tension:0,borderColor:FORECAST_COLOR,backgroundColor:FORECAST_COLOR,borderWidth:1,borderDash:[],pointStyle:'circle',pointRadius:[0,5],meta:[{...meta(latest.r),details:details(latest.result)},{id:'Next test forecast',vehicle,details:[...details(result),'Assumes limits from '+latest.r.id]}]});}}
    const measured=entries.map(e=>e.result.co2),limits=entries.flatMap(e=>e.result.values),low=Math.min(...measured,...entries.map(e=>e.result.values[0])),high=Math.max(0,...measured,...limits,...datasets.flatMap(d=>d.data.map(p=>p.y))),padding=Math.max(10,(high-low)*.12);
    make(id,'scatter',[],datasets,'g/km',{plugins:[gradeBands(entries)],scales:{x:{type:'linear',grid:{display:false,drawTicks:false},border:{display:false},title:{display:true,text:'Test sequence'},ticks:{precision:0}},y:{min:Number.isFinite(low)?Math.max(0,Math.floor((low-padding)/10)*10):0,max:high+Math.max(2,(high-low)*.025),title:{display:true,text:'Combined CO₂ (g/km)'},grid:{display:false,drawTicks:false},border:{display:false},afterBuildTicks:axis=>{axis.ticks=[...new Set(limits)].sort((a,b)=>a-b).map(value=>({value}));},ticks:{autoSkip:false,callback:value=>Number(value).toFixed(2)}}}});
 
@@ -196,7 +194,8 @@
   const key=state[id+'Phase']==='p2'?k2:k1,label=state[id+'Phase']==='p2'?'Extra Urban':'Urban',color=state[id+'Phase']==='p2'?'#4f82a5':'#206c56';
   const records=chronological(list.filter(r=>phaseValue(r,'CO2','combined')!=null&&r[key]!=null)),points=records.map(r=>({x:phaseValue(r,'CO2','combined'),y:r[key]}));
   const values=points.map(p=>p.y),min=values.length?Math.min(...values):0,max=values.length?Math.max(...values):1,padding=Math.max(max-min,unit==='°C'?2:1)*.3;
-  const datasets=[{label,data:points,meta:records.map(r=>meta(r)),borderColor:color,backgroundColor:color,pointRadius:4,showLine:true,tension:0},...predictionSeries(points,state[id+'Forecast'],label,records[0]?.model,'Combined CO₂ (g/km)')];
+  const ordered=records.map((r,i)=>({point:points[i],record:r})).sort((a,b)=>a.point.x-b.point.x);
+  const datasets=[{label,data:ordered.map(item=>item.point),meta:ordered.map(item=>meta(item.record)),borderColor:color,backgroundColor:color,pointRadius:4,showLine:true,tension:.4,cubicInterpolationMode:'monotone'},...predictionSeries(points,state[id+'Forecast'],label,records[0]?.model,'Combined CO₂ (g/km)')];
   make(id,'scatter',[],datasets,unit,{scales:{x:{type:'linear',title:{display:true,text:'Combined CO₂ (g/km)'},grid:{display:false}},y:{beginAtZero:false,suggestedMin:min-padding,suggestedMax:max+padding,title:{display:true,text:unit},grid:{color:'#e7eeea'}}}});
  }
 
