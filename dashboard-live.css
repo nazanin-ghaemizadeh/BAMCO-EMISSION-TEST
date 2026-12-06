@@ -46,3 +46,5 @@
 .environment-charts-grid .dashboard-card>.chart-box:has(#temperatureEnvironment),
 .environment-charts-grid .dashboard-card>.chart-box:has(#humidityEnvironment),
 .environment-charts-grid .dashboard-card>.chart-box:has(#pressureEnvironment){height:530px}
+
+.dashboard-section-help{margin:0 0 15px;color:#60756b;line-height:1.6}.dashboard-shared-control{display:flex;justify-content:flex-end;margin-bottom:14px}.chart-fit-note{color:#61766b;font-size:13px;line-height:1.6;margin:14px 4px 0}.dashboard-card-head p{max-width:760px;line-height:1.5}.dashboard-heatmap th small{display:block;color:#6b7c73;font-weight:normal;margin-top:5px}.dashboard-card-actions{flex-wrap:wrap}.chart-control select{max-width:240px}

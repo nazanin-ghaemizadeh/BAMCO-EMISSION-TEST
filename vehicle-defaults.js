@@ -5,7 +5,7 @@
  const key=value=>text(value).normalize('NFKC').replace(/[\s\u200c_-]+/g,' ').trim().toLocaleLowerCase('en-US');
  const present=value=>text(value)!==''&&!/^(?:[-–—]+|n\/?a|null|undefined)$/i.test(text(value));
  // Vehicle specifications and reusable test settings, never identity or measured results.
- const fields=['C14','C16','C18','C21','C24','C25','C26','C27','C28','C29','C30','C31','C33','C35','C36','C37','C65','C66','C67','C82','C85','C89','C92','C110','C123','C124','C125','C126','C134','C135'];
+ const fields=['C14','vehicleType','vehicleVariant','vehicleVersion','C18','C21','C24','C25','C26','C27','C28','C29','C30','C31','C33','C35','C36','C37','C65','C66','C67','C82','C85','C89','C92','C110','C123','C124','C125','C126','C134','C135'];
  const numeric=new Set(['C27','C28','C29','C66','C85','C92','C110','C123','C124','C125','C126','C134','C135']);
  const laboratories=[
   {value:'Iran Standard & Quality Inspection Co. (ISQI)',label:'ISQI — Iran Standard & Quality Inspection Co. (ISQI)',aliases:['ISQI Vehicle Emission Test & Research Center']},
