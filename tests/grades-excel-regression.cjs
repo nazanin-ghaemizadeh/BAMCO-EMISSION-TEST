@@ -133,3 +133,26 @@ test('new A5PRO and Pickup Rely defaults start unselected; all form and Excel fi
  const readLabels=wb=>{const labels=[];wb.worksheets[0].eachRow(row=>{const v=row.getCell(2).value;if(v&&!row.getCell(1).value&&!['FIELD','FILE NAME','Calculated grade'].includes(v))labels.push(v)});return labels.sort()};
  for(const template of [true,false]){const wb=w.BAMCOExcel.buildWorkbook({id:'parity',cells:{}},{template});assert.deepEqual(readLabels(wb),visible.map(([,label])=>label).sort());const lab=[];wb.worksheets[0].eachRow(row=>{if(row.getCell(2).value==='Laboratory')lab.push(row.getCell(3).dataValidation.formulae[0])});assert.match(lab[0],/ISQI/);}
 });
+test('95% future-observation intervals match independent SciPy references for all three models',()=>{
+ const points=[11,14,13,18,16,22].map((y,i)=>({x:i+1,y}));
+ for(const [method,lower,upper,df] of [['linear',14.895276081265308,29.638057252068045,4],['nonlinear',10.180662349901585,38.01933765009838,3],['last3',-53.09850006964368,98.43183340297699,1]]){
+  const interval=regression.fit(points,method).predictionInterval(7);assert.equal(interval.df,df);assert.equal(interval.level,.95);assert.ok(Math.abs(interval.lower-lower)<1e-8);assert.ok(Math.abs(interval.upper-upper)<1e-8);
+ }
+ assert.match(regression.fit(points.slice(0,2),'linear').predictionInterval(3).error,/at least 3/);
+ assert.match(regression.fit(points.slice(0,3),'nonlinear').predictionInterval(4).error,/at least 4/);
+ const shifted=regression.fit(points.map(p=>({x:p.x+1e9,y:p.y})),'nonlinear').predictionInterval(1e9+7);assert.ok(Math.abs(shifted.upper-38.01933765009838)<1e-7);
+});
+test('all forecast charts draw red capped prediction intervals, include bounds in click tooltips and fit the full interval',async t=>{
+ const values=[160,164,162,169,166,172],records=values.map((co2,i)=>{const r=fixture('pi'+i,'X3',co2);Object.assign(r.cells,{C6:'1405/08/0'+(i+1),E99:co2/1000,C19:100*(i+1),C57:20+i+(i%2),C58:22+i,C59:7+i/4,C60:8+i/4,C61:1000+i%3,C62:1010+i});return r});
+ const {dom,w,d,charts}=browser([...common,'dashboard-live.js'],records);t.after(()=>dom.window.close());await new Promise(setImmediate);d.getElementById('dashboardTab').click();const vehicle=d.querySelector('[data-vehicle]');vehicle.checked=true;vehicle.dispatchEvent(new w.Event('change',{bubbles:true}));d.getElementById('applyDashboardFilters').click();
+ const ids=['co2Mass','timeTrend','gradeChart0Stage1','gradeChart0Stage2','mileageRelation','temperatureRelation','temperatureEnvironment','humidityEnvironment','pressureEnvironment'];
+ for(const method of ['linear','nonlinear','last3']){
+  for(const id of ['massForecastMethod','forecastMethod','gradeForecastMethod','mileageForecastMethod','temperatureForecastMethod','temperatureEnvironmentForecast','humidityEnvironmentForecast','pressureEnvironmentForecast']){d.getElementById(id).value=method;d.getElementById(id).dispatchEvent(new w.Event('change',{bubbles:true}));}
+  for(const id of ids){const config=charts.filter(c=>c.id===id&&!c.destroyed).at(-1).config,dataset=config.data.datasets.find(ds=>ds.data.some(p=>p?.predictionInterval)),point=dataset.data.find(p=>p?.predictionInterval),interval=point.predictionInterval;assert.ok(!interval.error,id);assert.ok(interval.lower<=point.y&&interval.upper>=point.y);
+   const axis=config.options.scales.y;assert.ok((axis.min??axis.suggestedMin)<=interval.lower);assert.ok((axis.max??axis.suggestedMax)>=interval.upper);
+   const tooltip=config.options.plugins.tooltip.callbacks.label({dataset,raw:point,parsed:point,dataIndex:dataset.data.indexOf(point)});assert.ok(tooltip.some(line=>line==='95% prediction interval'));assert.ok(tooltip.some(line=>line.startsWith('Lower: ')));assert.ok(tooltip.some(line=>line.startsWith('Upper: ')));assert.deepEqual(Array.from(config.options.events),['click']);
+   const segments=[],ctx={save(){},restore(){},beginPath(){},rect(){},clip(){},setLineDash(){},moveTo(x,y){segments.push(['M',x,y])},lineTo(x,y){segments.push(['L',x,y])},stroke(){}};
+   config.plugins.find(p=>p.id==='predictionIntervals').beforeDatasetsDraw({ctx,chartArea:{left:0,top:0,width:500,height:500},scales:{x:{getPixelForValue:x=>x},y:{getPixelForValue:y=>y}},data:config.data,isDatasetVisible:()=>true});assert.equal(ctx.strokeStyle,'#d62828');assert.equal(segments.length,6);assert.equal(segments[0][1],point.x);assert.equal(segments[1][1],point.x);
+  }
+ }
+});
