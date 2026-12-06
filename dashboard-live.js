@@ -179,7 +179,7 @@
  function scatterByVehicle(id,list,p,xValue,xLabel,method){
   const notes=[],datasets=[...state.vehicles].flatMap((vehicle,i)=>{
    const records=list.filter(r=>r.model===vehicle&&xValue(r)!=null&&phaseValue(r,p)!=null),points=records.map(r=>({x:xValue(r),y:phaseValue(r,p)})),color=COLORS[i%COLORS.length];
-   const measured={label:vehicle,data:points,backgroundColor:color,borderColor:color,meta:records.map(r=>meta(r,p))};
+   const measured={label:vehicle,data:points,showLine:true,tension:0,backgroundColor:color,borderColor:color,meta:records.map(r=>meta(r,p))};
    return [measured,...predictionSeries(points,method,vehicle,vehicle,xLabel)];
   });
   make(id,'scatter',[],datasets,UNIT[p],{scales:{x:{type:'linear',title:{display:true,text:xLabel}},y:{beginAtZero:true,title:{display:true,text:p+' ('+UNIT[p]+')'}}}});fitNote(id,notes);
@@ -188,7 +188,7 @@
   const key=state[id+'Phase']==='p2'?k2:k1,label=state[id+'Phase']==='p2'?'Extra Urban':'Urban',color=state[id+'Phase']==='p2'?'#4f82a5':'#206c56';
   const records=chronological(list.filter(r=>phaseValue(r,'CO2','combined')!=null&&r[key]!=null)),points=records.map(r=>({x:phaseValue(r,'CO2','combined'),y:r[key]}));
   const values=points.map(p=>p.y),min=values.length?Math.min(...values):0,max=values.length?Math.max(...values):1,padding=Math.max(max-min,unit==='°C'?2:1)*.3;
-  const datasets=[{label,data:points,meta:records.map(r=>meta(r)),borderColor:color,backgroundColor:color,pointRadius:4,showLine:false},...predictionSeries(points,state[id+'Forecast'],label,records[0]?.model,'Combined CO₂ (g/km)')];
+  const datasets=[{label,data:points,meta:records.map(r=>meta(r)),borderColor:color,backgroundColor:color,pointRadius:4,showLine:true,tension:0},...predictionSeries(points,state[id+'Forecast'],label,records[0]?.model,'Combined CO₂ (g/km)')];
   make(id,'scatter',[],datasets,unit,{scales:{x:{type:'linear',title:{display:true,text:'Combined CO₂ (g/km)'},grid:{display:false}},y:{beginAtZero:false,suggestedMin:min-padding,suggestedMax:max+padding,title:{display:true,text:unit},grid:{color:'#e7eeea'}}}});
  }
 
