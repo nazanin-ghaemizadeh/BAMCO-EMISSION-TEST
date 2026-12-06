@@ -29,8 +29,8 @@
  }
  function calculate(record){const p=inputs(record);return [1,2].map(stage=>engine.product({...p,stage,co2:0}))}
  function update(record,{clearOnError=false}={}){
-  try{const results=calculate(record);record.cells??={};results.forEach((result,s)=>result.bands.forEach((band,i)=>record.cells[key(s+1,i)]=band.high));return {results};}
-  catch(error){if(clearOnError)for(const stage of [1,2])for(let i=0;i<8;i++)delete record.cells?.[key(stage,i)];return {error:error.message};}
+  try{const results=calculate(record);record.cells??={};results.forEach((result,s)=>result.bands.forEach((band,i)=>record.cells[key(s+1,i)]=band.high));syncResults(record);return {results};}
+  catch(error){if(clearOnError)for(const stage of [1,2])for(let i=0;i<8;i++)delete record.cells?.[key(stage,i)];syncResults(record);return {error:error.message};}
  }
  function bounds(record,stage){
   const c=record.cells||{},values=engine.GRADES.map((_,i)=>numeric(c[key(stage,i)]));
@@ -43,6 +43,13 @@
  // Tick 1=A upper limit, ... tick 8=G+ upper limit; values above 8 exceed G+.
  function position(value,values){const v=numeric(value);if(v==null||v<0)return null;let i=values.findIndex(high=>v<=high);if(i<0)i=7;const low=i?values[i-1]:0;return i+(v-low)/(values[i]-low)}
  function evaluate(record,stage){const b=bounds(record,stage),co2=combined(record);if(b.error)return b;if(co2==null||co2<0)return {...b,error:'Combined CO₂ is missing or invalid.'};return {...b,co2,grade:classify(co2,b.values),position:position(co2,b.values)}}
- const api={key,combined,mass,feature,inputs,calculate,update,bounds,classify,position,evaluate,grades:engine.GRADES,colors:engine.COLORS};
+ function syncResults(record){
+  record.cells??={};
+  for(const stage of [1,2]){const result=evaluate(record,stage);record.cells['gradeResult'+stage]=result.error?'':result.grade;}
+  record.cells.gradeCalculation=summary(record);
+  return record.cells.gradeCalculation;
+ }
+ function summary(record){return [1,2].map(stage=>{const result=evaluate(record,stage);return 'Stage '+stage+': '+(result.error?'Not assessed':result.grade)}).join(' · ')}
+ const api={key,combined,mass,feature,inputs,calculate,update,syncResults,summary,bounds,classify,position,evaluate,grades:engine.GRADES,colors:engine.COLORS};
  if(typeof module==='object')module.exports=api;root.EmissionGrades=api;
 })(typeof globalThis==='undefined'?this:globalThis);

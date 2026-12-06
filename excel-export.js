@@ -9,6 +9,7 @@ function notify(msg){let el=document.getElementById('pageNotice');if(el)el.textC
 function saveFile(buffer,name){let url=URL.createObjectURL(new Blob([buffer],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));let a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1200)}
 function buildWorkbook(r={cells:{}},{template=false}={}){
  if(!window.ExcelJS)throw Error('Excel library unavailable. Reload the page while online.');
+ r=structuredClone(r);if(!template)window.EmissionGrades?.syncResults(r);
  const wb=new ExcelJS.Workbook();wb.creator='BAMCO Engineering';wb.title=template?'Emission Test Template':'Emission Test · '+r.id;wb.subject='ECE R83 test data record';
  const ws=wb.addWorksheet(safe(r.id),{views:[{state:'frozen',ySplit:2}],pageSetup:{paperSize:9,orientation:'landscape',fitToPage:true,fitToWidth:1,fitToHeight:0}});
  ws.columns=[{width:7},{width:42},{width:30},{width:25},{width:24},{width:20}];
@@ -21,7 +22,7 @@ function buildWorkbook(r={cells:{}},{template=false}={}){
   section(name);line(['','FIELD','RECORDED VALUE','','',''],true);
   for(const [key,label,type,choices] of fields){
    const v=key.split('.').reduce((value,k)=>value?.[k],r);
-   if(type==='computed'&&key!=='cells.C111'&&!/^cells\.gradeStage[12]_\d$/.test(key)&&(v==null||v===''))continue;
+   if(type==='computed'&&key!=='cells.C111'&&key!=='cells.gradeCalculation'&&!/^cells\.gradeStage[12]_\d$/.test(key)&&(v==null||v===''))continue;
    line(['',label,v]);
    if(type==='select'&&choices){const options=Array.isArray(choices)?choices:choices.split('|');if(options.join(',').length<250)ws.getCell(row-1,3).dataValidation={type:'list',allowBlank:true,formulae:['"'+options.join(',')+'"']};}
    if(type==='number')ws.getCell(row-1,3).numFmt='0.000############';

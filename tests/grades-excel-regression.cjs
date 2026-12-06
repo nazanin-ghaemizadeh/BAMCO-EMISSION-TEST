@@ -85,3 +85,24 @@ test('dashboard starts empty; comparison separates each vehicle fit, exposes thr
  for(const id of ['forecastMethod','gradeForecastMethod','mileageForecastMethod','temperatureForecastMethod']){assert.deepEqual([...d.getElementById(id).options].map(x=>x.value),['linear','nonlinear','last3']);d.getElementById(id).value='nonlinear';d.getElementById(id).dispatchEvent(new w.Event('change',{bubbles:true}))}
  d.getElementById('resetDashboardFilters').click();assert.equal(d.querySelectorAll('#dashboardPanel canvas').length,0);
 });
+test('grade result row follows Final result, recalculates live and saves both stages without changing Pass/Fail',async t=>{
+ const r=fixture();r.cells.C151='Pass';
+ const {dom,w,d}=browser([...common,'vehicle-defaults.js','register.js'],[r]);t.after(()=>dom.window.close());await new Promise(r=>setTimeout(r,5));
+ d.querySelector('[data-action="edit"]').click();
+ const output=d.querySelector('[data-calculated="cells.gradeCalculation"]');assert.ok(output);assert.match(output.textContent,/Stage 1: G · Stage 2: G/);
+ assert.equal(output.closest('tr').previousElementSibling.querySelector('[data-key]').dataset.key,'cells.C151');
+ const measured=d.querySelector('[data-key="cells.E103"]');measured.value='110';measured.dispatchEvent(new w.Event('input',{bubbles:true}));assert.match(output.textContent,/Stage 1: B · Stage 2: B/);
+ d.getElementById('saveRecord').click();await new Promise(r=>setTimeout(r,5));assert.equal(w.lastWrite.data.cells.C151,'Pass');assert.equal(w.lastWrite.data.cells.gradeResult1,'B');assert.equal(w.lastWrite.data.cells.gradeResult2,'B');
+});
+test('bulk defaults preserve identity, raw results, Pass/Fail and other models; missing CO2 stays unassessed',()=>{
+ const apply=require('../apply-defaults.js'),r=fixture();Object.assign(r.cells,{C151:'Fail',C17:'unique-vin',C90:1400});r.results={CO2:{combined:160}};
+ const preset={id:'bac x3 pro',model:'BAC X3 PRO',revision:4,cells:{C21:'M1',C110:1290,C30:'CVT',C31:'FWD',gradeVan:'No',E103:999,C151:'Pass',C5:'bad',C17:'bad'}};
+ const plan=apply.prepare(r,preset,{actor:'tester'});for(const k of ['C5','C6','C15','C17','E103','C103','D103','C151'])assert.deepEqual(plan.record.cells[k],r.cells[k]);assert.deepEqual(plan.record.results,r.results);assert.equal(plan.record.cells.C90,1290);assert.equal(plan.record.cells.gradeResult1,'F');assert.equal(plan.record.cells.gradeResult2,'F');assert.equal(r.cells.C110,1278);assert.ok(plan.changes.every(c=>c.presetRevision===4));assert.equal(apply.prepare(plan.record,preset,{actor:'tester'}).changes.length,0);
+ const missing=structuredClone(r);missing.cells.E103='';const unassessed=apply.prepare(missing,preset,{actor:'tester'});assert.equal(unassessed.assessed,false);assert.equal(unassessed.record.cells.gradeResult1,'');assert.match(unassessed.record.cells.gradeCalculation,/Not assessed/);
+ assert.throws(()=>apply.prepare(fixture('other','Other'),preset,{actor:'tester'}),/does not match/);assert.throws(()=>apply.prepare(r,preset,{}),/authenticated/);
+});
+test('bulk action uses authenticated revision-guarded writes only for the selected vehicle',async t=>{
+ const r=fixture(),other=fixture('other','Other');const preset={id:'bac x3 pro',model:'BAC X3 PRO',revision:4,cells:{C21:'M1',C110:'1290',C30:'CVT',C31:'FWD',gradeVan:'No'}};
+ const {dom,w,d}=browser([...common,'vehicle-defaults.js','apply-defaults.js','register.js'],[r,other],[preset]);t.after(()=>dom.window.close());await new Promise(r=>setTimeout(r,5));
+ d.getElementById('vehicleDefaults').click();d.querySelector('[data-default-model="BAC X3 PRO"]').click();d.getElementById('applySavedDefaults').click();await new Promise(r=>setTimeout(r,10));assert.equal(w.lastWrite.data.id,'one');assert.equal(w.lastWrite.data.cells.gradeResult1,'F');assert.equal(w.lastWrite.data.cells.C151,r.cells.C151);assert.match(d.querySelector('#dialogNotice').textContent,/1 tests updated/);
+});

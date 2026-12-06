@@ -123,7 +123,7 @@
   inputIndex=0;syncGradeLimits();
   $('dialogMode').textContent=mode==='defaults'?'VEHICLE DEFAULTS':mode==='create'?'CREATE TEST':mode==='delete'?'DELETE TEST':mode==='edit'?'EDIT TEST':'TEST DETAILS';
   $('dialogTitle').textContent=mode==='defaults'?(draft.model||'Define fixed fields'):mode==='create'?'New emission test':draft.id;
-  $('dialogBody').innerHTML=vehiclePicker()+(mode==='defaults'&&!draft.model?'':GROUPS.map(([name,fields],section)=>'<section class="record-section" data-record-section="'+section+'"><h3>'+String(section+1).padStart(2,'0')+' · '+esc(name)+'</h3><table class="field-table"><colgroup><col class="field-label-col"><col class="field-value-col"></colgroup><tbody>'+(name==='CO2 GRADE CALCULATOR INPUTS'?gradeInputRows(section):'')+fields.filter(([key,,type])=>(mode!=='defaults'||key!=='cells.E103')&&(type!=='computed'||key==='cells.C111'||/^cells\.gradeStage[12]_\d$/.test(key)||getPath(draft,key)!=null&&getPath(draft,key)!=='')).map(([key,label,type,opts])=>field(label,key,type||'text',opts||'',section)).join('')+'</tbody></table>'+gradeSection(name)+'</section>').join(''));
+  $('dialogBody').innerHTML=vehiclePicker()+(mode==='defaults'&&!draft.model?'':GROUPS.map(([name,fields],section)=>'<section class="record-section" data-record-section="'+section+'"><h3>'+String(section+1).padStart(2,'0')+' · '+esc(name)+'</h3><table class="field-table"><colgroup><col class="field-label-col"><col class="field-value-col"></colgroup><tbody>'+(name==='CO2 GRADE CALCULATOR INPUTS'?gradeInputRows(section):'')+fields.filter(([key,,type])=>(mode!=='defaults'||!['cells.E103','cells.gradeCalculation'].includes(key))&&(type!=='computed'||key==='cells.C111'||key==='cells.gradeCalculation'||/^cells\.gradeStage[12]_\d$/.test(key)||getPath(draft,key)!=null&&getPath(draft,key)!=='')).map(([key,label,type,opts])=>field(label,key,type||'text',opts||'',section)).join('')+'</tbody></table>'+gradeSection(name)+'</section>').join(''));
   $('saveRecord').hidden=!['edit','create','defaults'].includes(mode);$('saveRecord').textContent=mode==='defaults'?'Save Defaults':'Save Test';$('saveRecord').disabled=mode==='defaults'&&!draft.model;$('editRecord').hidden=mode!=='open';$('confirmDelete').hidden=mode!=='delete';$('cancelDialog').textContent=['edit','create','defaults'].includes(mode)?'Cancel':'Close';
   $('dialogNotice').className='';
   $('dialogNotice').textContent=mode==='defaults'?'Only checked fields are saved as defaults.':mode==='delete'?'Delete this test and remove it from the register?':mode==='create'?'':mode==='edit'?'Changes are applied when you select Save Test.':'';
@@ -154,7 +154,7 @@
  function syncGradeLimits(){
   if(!window.EmissionGrades||!draft)return;
   const inputCells=mode==='defaults'?JSON.parse(defaultsSnapshot()).cells:draft.cells;
-  const source={cells:inputCells},signature=stable(['C21','C110','C90','C30','C31','gradeVan','gradeAutomatic','gradeAWD','gradeTable2Rule'].map(k=>inputCells[k]??''));
+  const source={cells:inputCells,results:mode==='defaults'?{}:draft.results},signature=stable(['C21','C110','C90','C30','C31','gradeVan','gradeAutomatic','gradeAWD','gradeTable2Rule'].map(k=>inputCells[k]??''));
   const changed=gradeInputSignature!==null&&signature!==gradeInputSignature;
   const calculation=window.EmissionGrades.update(source,{clearOnError:changed});gradeInputError=calculation.error||'';
   if(mode==='defaults')for(const stage of [1,2])for(let i=0;i<8;i++){const key=window.EmissionGrades.key(stage,i);if(source.cells[key]!=null)draft.cells[key]=source.cells[key];else if(changed)delete draft.cells[key];}
@@ -163,7 +163,7 @@
  function vehiclePicker(){
   if(!['create','edit','defaults'].includes(mode))return '';
   const models=references().models,current=String(draft.cells?.C15||draft.model||'').trim();if(current&&!models.includes(current))models.unshift(current);
-  if(mode==='defaults')return '<section class="vehicle-preset defaults-preset"><span class="vehicle-picker-label" id="defaultsVehicleLabel">Commercial Name</span><details class="vehicle-combobox" id="defaultsVehiclePicker"><summary id="defaultsVehicleTrigger" aria-labelledby="defaultsVehicleLabel defaultsVehicleName"><span class="vehicle-picker-icon" aria-hidden="true">'+vehicleIcon()+'</span><span id="defaultsVehicleName">'+esc(current||'Select a vehicle')+'</span><svg class="vehicle-picker-chevron" viewBox="0 0 20 20" aria-hidden="true"><path d="m5 7 5 5 5-5"/></svg></summary><div class="vehicle-menu"><div class="vehicle-search"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/></svg><input id="defaultsVehicle" type="text" autocomplete="off" maxlength="120" aria-label="Search commercial names" placeholder="Search or add a vehicle…"></div><div class="preset-vehicle-options" id="defaultsVehicleOptions" role="group" aria-label="Available vehicles">'+vehicleOptions('')+'</div></div></details><p class="preset-help">Select <strong>Fixed</strong> beside each field to reuse its value in new tests. Every copied value remains editable. Unchecked fields will be blank.</p><div class="defaults-summary"><span id="fixedCount">'+fixedFields.size+' fixed fields</span><button type="button" class="btn" id="clearFixedFields" '+(!current?'disabled':'')+'>Clear selection</button></div></section>';
+  if(mode==='defaults')return '<section class="vehicle-preset defaults-preset"><span class="vehicle-picker-label" id="defaultsVehicleLabel">Commercial Name</span><details class="vehicle-combobox" id="defaultsVehiclePicker"><summary id="defaultsVehicleTrigger" aria-labelledby="defaultsVehicleLabel defaultsVehicleName"><span class="vehicle-picker-icon" aria-hidden="true">'+vehicleIcon()+'</span><span id="defaultsVehicleName">'+esc(current||'Select a vehicle')+'</span><svg class="vehicle-picker-chevron" viewBox="0 0 20 20" aria-hidden="true"><path d="m5 7 5 5 5-5"/></svg></summary><div class="vehicle-menu"><div class="vehicle-search"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/></svg><input id="defaultsVehicle" type="text" autocomplete="off" maxlength="120" aria-label="Search commercial names" placeholder="Search or add a vehicle…"></div><div class="preset-vehicle-options" id="defaultsVehicleOptions" role="group" aria-label="Available vehicles">'+vehicleOptions('')+'</div></div></details><p class="preset-help">Select <strong>Fixed</strong> beside each field to reuse its value in new tests. Every copied value remains editable. Unchecked fields will be blank.</p><div class="defaults-summary"><span id="fixedCount">'+fixedFields.size+' fixed fields</span><button type="button" class="btn" id="applySavedDefaults" '+(!current?'disabled':'')+'>Apply saved defaults to existing tests</button><button type="button" class="btn" id="clearFixedFields" '+(!current?'disabled':'')+'>Clear selection</button></div></section>';
   return '<section class="vehicle-preset"><label for="vehiclePreset">Commercial Name</label><select id="vehiclePreset"><option value="">Select a vehicle…</option>'+models.map(model=>'<option value="'+esc(model)+'" '+(model===current?'selected':'')+'>'+esc(model)+'</option>').join('')+'</select><details id="vehiclePresetSources" class="preset-sources" hidden><summary>View copied fields</summary><div></div></details></section>';
  }
  function vehicleIcon(){return '<svg viewBox="0 0 24 24" fill="none"><path d="m5 9 2-5h10l2 5M5 9h14l2 3v6H3v-6l2-3Z"/><path d="M6 18v2m12-2v2M6 13h2m8 0h2"/></svg>'}
@@ -207,7 +207,7 @@
   const key=window.EmissionVehicleDefaults.key(model),saved=vehicleDefaults.find(item=>item.id===key);
   gradeInputSignature=null;draft=normalize({id:'',model:saved?.model||model.trim(),cells:{...(saved?.cells||{}),C15:saved?.model||model.trim()}});
   fixedFields=new Set(Object.keys(saved?.cells||{}).map(cell=>'cells.'+cell).filter(configurable));defaultsRevision=saved?.revision??null;
-  defaultsBaseline=defaultsSnapshot();renderDialog();$('dialogBody').scrollTop=0;$('defaultsVehicleTrigger').focus();
+  defaultsBaseline=defaultsSnapshot();renderDialog();collect();defaultsBaseline=defaultsSnapshot();$('dialogBody').scrollTop=0;$('defaultsVehicleTrigger').focus();
  }
  function openDefaults(){
   if(!connected||!defaultsReady){$('pageNotice').textContent='Vehicle defaults are not available. Reopen this page from Task Management.';central.ask();return;}
@@ -229,6 +229,29 @@
    $('pageNotice').textContent='Defaults saved for '+draft.model+'. They will be used in new tests.';saving=false;finishClose();
   }catch(error){notice('Could not save defaults: '+error.message,true)}finally{saving=false;$('saveRecord').disabled=false;}
  }
+ async function applySavedDefaults(){
+  if(saving||mode!=='defaults')return;
+  collect();if(defaultsSnapshot()!==defaultsBaseline)return notice('Save your defaults before applying them to existing tests.',true);
+  if(!connected||!central.ready())return notice('Reopen from Task Management after signing in.',true);
+  const model=draft.model;let updated=0,assessed=0,unchanged=0;
+  saving=true;$('saveRecord').disabled=true;$('applySavedDefaults').disabled=true;
+  try{
+   const presets=await central.all('emission_vehicle_defaults'),preset=presets.find(p=>window.EmissionApplyDefaults.key(p.model)===window.EmissionApplyDefaults.key(model));
+   if(!preset||preset.revision!==defaultsRevision)throw Error('Saved defaults changed. Close and reopen this form.');
+   const records=await central.all('emission_tests'),matches=records.filter(r=>window.EmissionApplyDefaults.key(r.data.cells?.C15||r.data.model)===window.EmissionApplyDefaults.key(model));
+   // Validate every record before the first write. Each write retains the database's revision and audit guards.
+   const plans=matches.map(r=>({...r,plan:window.EmissionApplyDefaults.prepare(r.data,preset,{actor:central.user().id})}));
+   for(const item of plans){
+    if(item.plan.assessed)assessed++;
+    if(!item.plan.changes.length){unchanged++;continue;}
+    revisions[item.id]=item.revision;await saveCentral(item.plan.record,false);updated++;
+    notice('Updating '+model+': '+updated+' tests saved…');
+   }
+   await refreshCentral();window.dispatchEvent(new CustomEvent('bamco:emission-tests-updated'));
+   notice(updated+' tests updated; '+unchanged+' already current. '+assessed+' graded; '+(matches.length-assessed)+' need Combined CO₂.');
+  }catch(error){notice(updated+' tests saved before stopping. '+error.message+' You can safely retry.',true);}
+  finally{saving=false;$('saveRecord').disabled=false;if($('applySavedDefaults'))$('applySavedDefaults').disabled=false;}
+ }
  function focusFormStart(){
   const body=$('dialogBody');
   body.scrollTop=0;
@@ -240,7 +263,7 @@
  function collectOne(el,changed=false){const key=el.dataset.key;if(!key||el.readOnly||el.disabled||el.dataset.derivedFeature&&!changed)return;if(changed)delete el.dataset.derivedFeature;const value=el.dataset.preciseValue!==undefined&&el.value===el.dataset.displayedValue?Number(el.dataset.preciseValue):el.type==='number'?(el.value===''?(key.startsWith('results.')||key.startsWith('limits.')?null:''):Number(el.value)):el.value;setPath(draft,key,value);if(changed){if(key==='cells.C110')draft.cells.C90=number(value)>0?Number(value):'';document.querySelectorAll('#dialogBody [data-key]').forEach(other=>{if(other!==el&&other.dataset.key===key)other.value=el.value});}}
  function collect(){document.querySelectorAll('#dialogBody [data-key]').forEach(el=>collectOne(el));syncGradeLimits();if(mode==='defaults')return;if(draft?.cells){draft.id=draft.cells.C5||draft.id;draft.date=solarDate(draft.cells.C6||'');draft.cells.C6=draft.date;draft.model=draft.cells.C15||'';const mass=runningMass(draft);draft.cells.C90=mass>0?mass:'';draft.cells.C111=massRatio(draft)}}
  function refreshCalculations(){
-  syncGradeLimits();document.querySelectorAll('[data-calculated]').forEach(el=>{const key=el.dataset.calculated;if(key==='cells.C111')el.textContent=display(massRatio(draft));else if(/^cells\.gradeStage[12]_\d$/.test(key))el.textContent=display(getPath(draft,key));});
+  syncGradeLimits();document.querySelectorAll('[data-calculated]').forEach(el=>{const key=el.dataset.calculated;if(key==='cells.C111')el.textContent=display(massRatio(draft));else if(key==='cells.gradeCalculation'||/^cells\.gradeStage[12]_\d$/.test(key))el.textContent=display(getPath(draft,key));});
   document.querySelectorAll('[data-grade-reused]').forEach(el=>el.textContent=display(el.dataset.gradeReused==='cells.E103'?window.EmissionGrades.combined(draft):getPath(draft,el.dataset.gradeReused)));
   document.querySelectorAll('[data-grade-summary]').forEach(el=>{const summary=gradeSummary(Number(el.dataset.gradeSummary));el.innerHTML=summary;el.hidden=!summary;});
   document.querySelectorAll('[data-grade-feature-row]').forEach(row=>{const path=row.dataset.gradeFeatureRow,inferred=gradeFeatureValue(path),control=row.querySelector('[data-key]');if(!control)return;if(inferred){control.value=inferred;control.dataset.derivedFeature='true';}else if(control.dataset.derivedFeature){delete control.dataset.derivedFeature;control.value=getPath(draft,path)??'';}row.dataset.inferred=String(Boolean(inferred));});
@@ -302,6 +325,7 @@
  $('discardDialog').addEventListener('cancel',()=>{pendingVehicle=null});
  $('editRecord').onclick=()=>{mode='edit';renderDialog();collect();cleanDraft=clone(draft);focusFormStart()};
  $('testForm').onsubmit=save;$('confirmDelete').onclick=remove;
+ $('dialogBody').addEventListener('click',event=>{if(event.target.closest('#applySavedDefaults'))applySavedDefaults()});
  $('dialogBody').addEventListener('input',event=>{if(event.target.id==='defaultsVehicle'){$('defaultsVehicleOptions').innerHTML=vehicleOptions(event.target.value);return;}if(event.target.dataset.key){collectOne(event.target,true);refreshCalculations()}});
  $('dialogBody').addEventListener('keydown',event=>{
   const picker=event.target.closest('.vehicle-combobox');if(!picker)return;

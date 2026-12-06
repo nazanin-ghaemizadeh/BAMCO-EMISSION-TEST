@@ -869,6 +869,11 @@ window.EMISSION_SCHEMA={
      "Pass|Fail|Not Assessed"
     ],
     [
+     "cells.gradeCalculation",
+     "Grade calculation",
+     "computed"
+    ],
+    [
      "cells.C152",
      "Witness",
      "text"
