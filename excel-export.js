@@ -21,7 +21,7 @@ function buildWorkbook(r={cells:{}},{template=false}={}){
   section(name);line(['','FIELD','RECORDED VALUE','','',''],true);
   for(const [key,label,type,choices] of fields){
    const v=key.split('.').reduce((value,k)=>value?.[k],r);
-   if(type==='computed'&&key!=='cells.C111'&&(v==null||v===''))continue;
+   if(type==='computed'&&key!=='cells.C111'&&!/^cells\.gradeStage[12]_\d$/.test(key)&&(v==null||v===''))continue;
    line(['',label,v]);
    if(type==='select'&&choices){const options=Array.isArray(choices)?choices:choices.split('|');if(options.join(',').length<250)ws.getCell(row-1,3).dataValidation={type:'list',allowBlank:true,formulae:['"'+options.join(',')+'"']};}
    if(type==='number')ws.getCell(row-1,3).numFmt='0.000############';

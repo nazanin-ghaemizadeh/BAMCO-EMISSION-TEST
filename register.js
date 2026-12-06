@@ -12,6 +12,7 @@
  };
  const central=window.BamcoCentral;let connected=false,revisions={};
  let rows=[],draft=null,original=null,cleanDraft=null,mode='open',pendingFiles=[],inputIndex=0,storageError='',saving=false,lastTrigger=null,autoFilled={};
+ let gradeInputSignature=null,gradeInputError='';
  let vehicleDefaults=[],defaultsReady=false,fixedFields=new Set(),defaultsBaseline='',defaultsRevision=null,pendingVehicle=null,currentPage=1,pageSize='20',autoPageSize=5;
  const references=()=>window.EmissionVehicleDefaults.build(rows,vehicleDefaults);
  const configurable=path=>window.EmissionVehicleDefaults.configurable(path);
@@ -80,9 +81,10 @@
  function field(label,path,type='text',options='',section=-1,valueOverride){
   if(path==='cells.C6'){type='text';label='Date (Solar Hijri)';}
   if(path==='cells.C9'){type='select';options=references().laboratories;}
+  const inferred=gradeFeatureValue(path);if(inferred){type='computed';valueOverride=inferred;}
   const value=path==='cells.C111'?massRatio(draft):valueOverride!==undefined?valueOverride:getPath(draft,path),editable=['edit','create','defaults'].includes(mode),id='record-field-'+(++inputIndex);
   let cell;
-  if(mode==='defaults'&&!configurable(path))cell='<span class="field-hint">'+(path==='cells.C15'?esc(draft.model):type==='computed'?'Calculated in each test':'Generated for each new test')+'</span>';
+  if(mode==='defaults'&&!configurable(path)&&!/^cells\.gradeStage[12]_\d$/.test(path)&&!inferred)cell='<span class="field-hint">'+(path==='cells.C15'?esc(draft.model):type==='computed'?'Calculated in each test':'Generated for each new test')+'</span>';
   else if(!editable||type==='computed')cell='<span class="field-value" '+(type==='computed'?'data-calculated="'+esc(path)+'"':'')+'>'+esc(display(value))+'</span>';
   else{
    const readOnly=path==='cells.C5'&&mode!=='create';
@@ -96,8 +98,8 @@
     cell='<textarea'+attrs+' rows="2">'+esc(value??'')+'</textarea>';
    }else{const precise=/^cells\.gradeStage[12]_\d$/.test(path)&&number(value)!=null,shown=precise?String(Number(Number(value).toFixed(6))):value??'';cell='<input'+attrs+' type="'+type+'" '+(type==='number'?'step="any" ':'')+(precise?'data-precise-value="'+esc(value)+'" data-displayed-value="'+shown+'" ':'')+'value="'+esc(shown)+'">';}
   }
-  const fixed=mode==='defaults'&&configurable(path)?'<label class="fixed-toggle"><input type="checkbox" data-fixed="'+esc(path)+'" '+(fixedFields.has(path)?'checked ':'')+'aria-label="Use '+esc(label)+' as a default"><span>Fixed</span></label>':'';
-  return '<tr'+(mode==='defaults'?' class="default-field'+(fixedFields.has(path)?' is-fixed':'')+'"':'')+'><th scope="row">'+(editable&&type!=='computed'&&!(mode==='defaults'&&!configurable(path))?'<label for="'+id+'">'+esc(label)+'</label>':esc(label))+fixed+'</th><td>'+cell+'</td></tr>';
+  const fixed=mode==='defaults'&&configurable(path)&&!inferred?'<label class="fixed-toggle"><input type="checkbox" data-fixed="'+esc(path)+'" '+(fixedFields.has(path)?'checked ':'')+'aria-label="Use '+esc(label)+' as a default"><span>Fixed</span></label>':'';
+  return '<tr'+(/^cells\.grade(?:Automatic|AWD)$/.test(path)?' data-grade-feature-row="'+path+'" data-inferred="'+Boolean(inferred)+'"':'')+(path==='cells.gradeTable2Rule'?' data-grade-commercial'+(draft.cells.C21==='M1'?' hidden':''):'')+(mode==='defaults'?' class="default-field'+(fixedFields.has(path)?' is-fixed':'')+'"':'')+'><th scope="row">'+(editable&&type!=='computed'&&!(mode==='defaults'&&!configurable(path))?'<label for="'+id+'">'+esc(label)+'</label>':esc(label))+fixed+'</th><td>'+cell+'</td></tr>';
  }
  function laboratoryOptions(value){
   const current=window.EmissionVehicleDefaults.laboratory(value),options=references().laboratories;
@@ -118,27 +120,45 @@
   return html;
  }
  function renderDialog(){
-  inputIndex=0;
+  inputIndex=0;syncGradeLimits();
   $('dialogMode').textContent=mode==='defaults'?'VEHICLE DEFAULTS':mode==='create'?'CREATE TEST':mode==='delete'?'DELETE TEST':mode==='edit'?'EDIT TEST':'TEST DETAILS';
   $('dialogTitle').textContent=mode==='defaults'?(draft.model||'Define fixed fields'):mode==='create'?'New emission test':draft.id;
-  $('dialogBody').innerHTML=vehiclePicker()+(mode==='defaults'&&!draft.model?'':GROUPS.map(([name,fields],section)=>'<section class="record-section" data-record-section="'+section+'"><h3>'+String(section+1).padStart(2,'0')+' · '+esc(name)+'</h3><table class="field-table"><colgroup><col class="field-label-col"><col class="field-value-col"></colgroup><tbody>'+fields.filter(([key,,type])=>type!=='computed'||key==='cells.C111'||getPath(draft,key)!=null&&getPath(draft,key)!=='').map(([key,label,type,opts])=>field(label,key,type||'text',opts||'',section)).join('')+'</tbody></table>'+gradeSection(name)+'</section>').join(''));
+  $('dialogBody').innerHTML=vehiclePicker()+(mode==='defaults'&&!draft.model?'':GROUPS.map(([name,fields],section)=>'<section class="record-section" data-record-section="'+section+'"><h3>'+String(section+1).padStart(2,'0')+' · '+esc(name)+'</h3><table class="field-table"><colgroup><col class="field-label-col"><col class="field-value-col"></colgroup><tbody>'+(name==='CO2 GRADE CALCULATOR INPUTS'?gradeInputRows(section):'')+fields.filter(([key,,type])=>type!=='computed'||key==='cells.C111'||/^cells\.gradeStage[12]_\d$/.test(key)||getPath(draft,key)!=null&&getPath(draft,key)!=='').map(([key,label,type,opts])=>field(label,key,type||'text',opts||'',section)).join('')+'</tbody></table>'+gradeSection(name)+'</section>').join(''));
   $('saveRecord').hidden=!['edit','create','defaults'].includes(mode);$('saveRecord').textContent=mode==='defaults'?'Save Defaults':'Save Test';$('saveRecord').disabled=mode==='defaults'&&!draft.model;$('editRecord').hidden=mode!=='open';$('confirmDelete').hidden=mode!=='delete';$('cancelDialog').textContent=['edit','create','defaults'].includes(mode)?'Cancel':'Close';
   $('dialogNotice').className='';
   $('dialogNotice').textContent=mode==='defaults'?'Only checked fields are saved as defaults.':mode==='delete'?'Delete this test and remove it from the register?':mode==='create'?'':mode==='edit'?'Changes are applied when you select Save Test.':'';
  }
+ function gradeFeatureValue(path){
+  if(!window.EmissionGrades||!/^cells\.grade(?:Automatic|AWD)$/.test(path)||getPath(draft,path)||mode==='defaults'&&fixedFields.has(path))return '';
+  return window.EmissionGrades.feature(mode==='defaults'?{cells:JSON.parse(defaultsSnapshot()).cells}:draft,path.slice(6));
+ }
+ function gradeInputRows(section){
+  if(!window.EmissionGrades)return '';
+  return [['cells.C21','Vehicle Category','select','M1|M2|M3|N1|N2|N3'],['cells.C110','Mass in Running Order (kg)','number',''],['cells.E103','Combined CO₂ (g/km)','number','']].map(([path,label,type,options])=>{
+   const value=path==='cells.E103'?window.EmissionGrades.combined(draft):getPath(draft,path);
+   // Reuse a recorded value; only missing values need a second entry point.
+   if(value!=null&&value!=='')return '<tr><th scope="row">'+esc(label)+'</th><td><span class="field-value" data-grade-reused="'+path+'">'+esc(display(value))+'</span></td></tr>';
+   return field(label,path,type,options,section);
+  }).join('');
+ }
  function gradeSection(name){
   if(!window.EmissionGrades)return '';
-  if(name==='CO2 GRADE CALCULATOR INPUTS')return '<div class="grade-calculator-tools"><p>Uses vehicle category and Mass in Running Order above. Product Stage 1 / Stage 2 use Combined CO₂; Urban and Extra Urban are separate test-cycle results.</p><p>Matches the BAMCO calculator: full precision; the same reference mass in both stages. Choose the qualifying allowances explicitly.</p><a href="https://nazanin-ghaemizadeh.github.io/BAMCO-CO2-ENERGY-CALCULATOR/" target="_blank" rel="noopener noreferrer">Open CO₂ & Energy Calculator ↗</a>'+(['create','edit','defaults'].includes(mode)?'<button type="button" class="btn primary" id="calculateGradeLimits">Calculate Stage 1 &amp; Stage 2 limits</button>':'')+'</div>';
+  if(name==='CO2 GRADE CALCULATOR INPUTS')return '<p class="grade-input-status" id="gradeInputStatus" role="status" '+(!gradeInputError?'hidden':'')+'>'+esc(gradeInputError)+'</p>';
   const match=name.match(/CO2 GRADE LIMITS — STAGE (\d)/);if(!match)return '';
-  return '<p class="field-hint">Each upper limit is inclusive. The next grade starts above the preceding upper limit. Values above G+ are outside the grade range.</p><div class="grade-result" data-grade-summary="'+match[1]+'">'+gradeSummary(Number(match[1]))+'</div>';
+  return '<div class="grade-result" data-grade-summary="'+match[1]+'">'+gradeSummary(Number(match[1]))+'</div>';
  }
  function gradeSummary(stage){
-  const result=window.EmissionGrades.evaluate(draft,stage);let message=result.error||'Combined CO₂: '+display(result.co2)+' g/km · Stage '+stage+' grade: '+result.grade;
-  try{const expected=window.EmissionGrades.calculate(draft)[stage-1];if(result.values&&result.values.some((v,i)=>Math.abs(v-expected.bands[i].high)>1e-8))message+=' · Recorded limits differ from the calculator for these inputs.';}catch{}
-  return esc(message);
+  const result=window.EmissionGrades.evaluate(draft,stage);
+  return result.error?'—':esc('Combined CO₂: '+display(result.co2)+' g/km · Stage '+stage+' grade: '+result.grade);
  }
- function calculateGradeLimits(){
-  collect();try{const results=window.EmissionGrades.calculate(draft);results.forEach((result,s)=>result.bands.forEach((band,i)=>{const key=window.EmissionGrades.key(s+1,i);draft.cells[key]=band.high;if(mode==='defaults')fixedFields.add('cells.'+key)}));const top=$('dialogBody').scrollTop;renderDialog();$('dialogBody').scrollTop=top;notice('Stage 1 and Stage 2 limits calculated. Review them, then save.');}catch(error){notice(error.message,true)}
+ function syncGradeLimits(){
+  if(!window.EmissionGrades||!draft)return;
+  const inputCells=mode==='defaults'?JSON.parse(defaultsSnapshot()).cells:draft.cells;
+  const source={cells:inputCells},signature=stable(['C21','C110','C90','C30','C31','gradeVan','gradeAutomatic','gradeAWD','gradeTable2Rule'].map(k=>inputCells[k]??''));
+  const changed=gradeInputSignature!==null&&signature!==gradeInputSignature;
+  const calculation=window.EmissionGrades.update(source,{clearOnError:changed});gradeInputError=calculation.error||'';
+  if(mode==='defaults')for(const stage of [1,2])for(let i=0;i<8;i++){const key=window.EmissionGrades.key(stage,i);if(source.cells[key]!=null)draft.cells[key]=source.cells[key];else if(changed)delete draft.cells[key];}
+  gradeInputSignature=signature;
  }
  function vehiclePicker(){
   if(!['create','edit','defaults'].includes(mode))return '';
@@ -185,7 +205,7 @@
  function defaultsSnapshot(){return stable({model:draft?.model||'',cells:Object.fromEntries([...fixedFields].filter(configurable).map(path=>[path.slice(6),getPath(draft,path)??'']))})}
  function loadDefaults(model){
   const key=window.EmissionVehicleDefaults.key(model),saved=vehicleDefaults.find(item=>item.id===key);
-  draft=normalize({id:'',model:saved?.model||model.trim(),cells:{...(saved?.cells||{}),C15:saved?.model||model.trim()}});
+  gradeInputSignature=null;draft=normalize({id:'',model:saved?.model||model.trim(),cells:{...(saved?.cells||{}),C15:saved?.model||model.trim()}});
   fixedFields=new Set(Object.keys(saved?.cells||{}).map(cell=>'cells.'+cell).filter(configurable));defaultsRevision=saved?.revision??null;
   defaultsBaseline=defaultsSnapshot();renderDialog();$('dialogBody').scrollTop=0;$('defaultsVehicleTrigger').focus();
  }
@@ -198,6 +218,7 @@
   const id=window.EmissionVehicleDefaults.key(draft.model),cells=JSON.parse(defaultsSnapshot()).cells;
   const blank=Object.keys(cells).find(key=>String(cells[key]).trim()==='');
   if(blank)return notice('Enter a value for every checked field, or clear its Fixed checkbox.',true);
+  window.EmissionGrades?.update({cells});
   const payload={id,model:draft.model,cells,updated_by:central.user().id};if(defaultsRevision===null)payload.created_by=central.user().id;
   saving=true;$('saveRecord').disabled=true;
   try{
@@ -215,10 +236,17 @@
   (first||body).focus();
   if(first?.type==='text')first.setSelectionRange(first.value.length,first.value.length);
  }
- function open(modeName,id,trigger){if(!connected&&modeName!=='create')return;if(modeName==='create'&&connected&&!defaultsReady){$('pageNotice').textContent='Vehicle defaults could not be loaded. Please reconnect before creating a test.';return;} const selected=id?rows.find(r=>r.id===id):null;if(id&&!selected)return;mode=modeName;original=selected?clone(selected):null;draft=selected?clone(selected):newTest();autoFilled={};pendingVehicle=null;if(draft?.cells){const mass=runningMass(draft);if(mass>0)draft.cells.C110=mass;}pendingFiles=[];lastTrigger=trigger||document.activeElement;renderDialog();if(['edit','create'].includes(mode)){collect();cleanDraft=clone(draft)}else cleanDraft=null;$('testDialog').showModal();document.body.classList.add('dialog-open');focusFormStart();}
- function collectOne(el){const key=el.dataset.key;if(!key||el.readOnly||el.disabled)return;const value=el.dataset.preciseValue!==undefined&&el.value===el.dataset.displayedValue?Number(el.dataset.preciseValue):el.type==='number'?(el.value===''?(key.startsWith('results.')||key.startsWith('limits.')?null:''):Number(el.value)):el.value;setPath(draft,key,value)}
- function collect(){document.querySelectorAll('#dialogBody [data-key]').forEach(collectOne);if(mode==='defaults')return;if(draft?.cells){draft.id=draft.cells.C5||draft.id;draft.date=solarDate(draft.cells.C6||'');draft.cells.C6=draft.date;draft.model=draft.cells.C15||'';const mass=runningMass(draft);draft.cells.C90=mass>0?mass:'';draft.cells.C111=massRatio(draft)}}
- function refreshCalculations(){document.querySelectorAll('[data-calculated]').forEach(el=>{if(el.dataset.calculated==='cells.C111')el.textContent=display(massRatio(draft));});document.querySelectorAll('[data-grade-summary]').forEach(el=>el.innerHTML=gradeSummary(Number(el.dataset.gradeSummary)))}
+ function open(modeName,id,trigger){if(!connected&&modeName!=='create')return;if(modeName==='create'&&connected&&!defaultsReady){$('pageNotice').textContent='Vehicle defaults could not be loaded. Please reconnect before creating a test.';return;} const selected=id?rows.find(r=>r.id===id):null;if(id&&!selected)return;mode=modeName;gradeInputSignature=null;original=selected?clone(selected):null;draft=selected?clone(selected):newTest();autoFilled={};pendingVehicle=null;if(draft?.cells){const mass=runningMass(draft);if(mass>0)draft.cells.C110=mass;}pendingFiles=[];lastTrigger=trigger||document.activeElement;renderDialog();if(['edit','create'].includes(mode)){collect();cleanDraft=clone(draft)}else cleanDraft=null;$('testDialog').showModal();document.body.classList.add('dialog-open');focusFormStart();}
+ function collectOne(el,changed=false){const key=el.dataset.key;if(!key||el.readOnly||el.disabled)return;const value=el.dataset.preciseValue!==undefined&&el.value===el.dataset.displayedValue?Number(el.dataset.preciseValue):el.type==='number'?(el.value===''?(key.startsWith('results.')||key.startsWith('limits.')?null:''):Number(el.value)):el.value;setPath(draft,key,value);if(changed){if(key==='cells.C110')draft.cells.C90=number(value)>0?Number(value):'';document.querySelectorAll('#dialogBody [data-key]').forEach(other=>{if(other!==el&&other.dataset.key===key)other.value=el.value});}}
+ function collect(){document.querySelectorAll('#dialogBody [data-key]').forEach(el=>collectOne(el));syncGradeLimits();if(mode==='defaults')return;if(draft?.cells){draft.id=draft.cells.C5||draft.id;draft.date=solarDate(draft.cells.C6||'');draft.cells.C6=draft.date;draft.model=draft.cells.C15||'';const mass=runningMass(draft);draft.cells.C90=mass>0?mass:'';draft.cells.C111=massRatio(draft)}}
+ function refreshCalculations(){
+  syncGradeLimits();document.querySelectorAll('[data-calculated]').forEach(el=>{const key=el.dataset.calculated;if(key==='cells.C111')el.textContent=display(massRatio(draft));else if(/^cells\.gradeStage[12]_\d$/.test(key))el.textContent=display(getPath(draft,key));});
+  document.querySelectorAll('[data-grade-reused]').forEach(el=>el.textContent=display(el.dataset.gradeReused==='cells.E103'?window.EmissionGrades.combined(draft):getPath(draft,el.dataset.gradeReused)));
+  document.querySelectorAll('[data-grade-summary]').forEach(el=>el.innerHTML=gradeSummary(Number(el.dataset.gradeSummary)));
+  document.querySelectorAll('[data-grade-feature-row]').forEach(row=>{const path=row.dataset.gradeFeatureRow,inferred=gradeFeatureValue(path);if(String(Boolean(inferred))!==row.dataset.inferred){const f=GROUPS.flatMap(([,fields])=>fields).find(f=>f[0]===path);row.outerHTML=field(f[1],path,f[2],f[3],14);}else if(inferred)row.querySelector('[data-calculated]').textContent=inferred;});
+  document.querySelectorAll('[data-grade-commercial]').forEach(row=>row.hidden=draft.cells.C21==='M1');
+  const status=$('gradeInputStatus');if(status){status.textContent=gradeInputError;status.hidden=!gradeInputError;}
+ }
  function dirty(){if(!draft||!['edit','create','defaults'].includes(mode))return false;collect();if(mode==='defaults')return defaultsSnapshot()!==defaultsBaseline;return pendingFiles.length>0||stable(draft)!==stable(cleanDraft)}
  function close(){if(saving)return;if(dirty()){$('discardDialog').showModal();return}finishClose()}
  function finishClose(){$('discardDialog').close();$('testDialog').close();document.body.classList.remove('dialog-open');draft=null;original=null;cleanDraft=null;pendingFiles=[];pendingVehicle=null;lastTrigger?.focus?.()}
@@ -274,7 +302,7 @@
  $('discardDialog').addEventListener('cancel',()=>{pendingVehicle=null});
  $('editRecord').onclick=()=>{mode='edit';renderDialog();collect();cleanDraft=clone(draft);focusFormStart()};
  $('testForm').onsubmit=save;$('confirmDelete').onclick=remove;
- $('dialogBody').addEventListener('input',event=>{if(event.target.id==='defaultsVehicle'){$('defaultsVehicleOptions').innerHTML=vehicleOptions(event.target.value);return;}if(event.target.dataset.key){collectOne(event.target);refreshCalculations()}});
+ $('dialogBody').addEventListener('input',event=>{if(event.target.id==='defaultsVehicle'){$('defaultsVehicleOptions').innerHTML=vehicleOptions(event.target.value);return;}if(event.target.dataset.key){collectOne(event.target,true);refreshCalculations()}});
  $('dialogBody').addEventListener('keydown',event=>{
   const picker=event.target.closest('.vehicle-combobox');if(!picker)return;
   if(event.key==='Escape'&&picker.open){event.preventDefault();event.stopPropagation();closeVehiclePicker();return;}
@@ -290,14 +318,14 @@
  $('dialogBody').addEventListener('change',event=>{
   if(event.target.dataset.fixed){
    const path=event.target.dataset.fixed,checked=event.target.checked;collect();if(checked)fixedFields.add(path);else fixedFields.delete(path);
-   const row=event.target.closest('tr'),control=row.querySelector('[data-key]');control.disabled=!checked;row.classList.toggle('is-fixed',checked);$('fixedCount').textContent=fixedFields.size+' fixed fields';if(checked)control.focus();return;
+   const control=event.target.closest('tr').querySelector('[data-key]');document.querySelectorAll('[data-fixed]').forEach(toggle=>{if(toggle.dataset.fixed===path){toggle.checked=checked;toggle.closest('tr').classList.toggle('is-fixed',checked);toggle.closest('tr').querySelector('[data-key]').disabled=!checked;}});$('fixedCount').textContent=fixedFields.size+' fixed fields';refreshCalculations();if(checked)control.focus();return;
   }
   if(event.target.id==='vehiclePreset'){applyVehicle(event.target.value);return;}
   if(event.target.dataset.key==='cells.C15'&&mode==='create'){applyVehicle(event.target.value);const picker=$('vehiclePreset');if(picker){if(![...picker.options].some(o=>o.value===draft.model))picker.add(new Option(draft.model,draft.model));picker.value=draft.model}return;}
-  const input=event.target;if(input.dataset.key){collectOne(input);if(input.dataset.key==='cyclePhaseCount'||input.dataset.key==='cycle'){collect();const top=$('dialogBody').scrollTop;renderDialog();$('dialogBody').scrollTop=top}else refreshCalculations()}
+  const input=event.target;if(input.dataset.key){collectOne(input,true);if(input.dataset.key==='cyclePhaseCount'||input.dataset.key==='cycle'){collect();const top=$('dialogBody').scrollTop;renderDialog();$('dialogBody').scrollTop=top}else refreshCalculations()}
   if(input.id==='recordAttachments'){const files=[...input.files];if(files.some(file=>file.size>52428800)){notice('Each attachment must be no larger than 50 MB.',true);input.value='';return}collect();pendingFiles.push(...files.map(file=>({id:uuid(),file})));const top=$('dialogBody').scrollTop;renderDialog();$('dialogBody').scrollTop=top}
  });
- $('dialogBody').addEventListener('click',event=>{if(event.target.closest('#calculateGradeLimits')){calculateGradeLimits();return;}const option=event.target.closest('[data-default-model]');if(option){chooseDefaultsVehicle(option.dataset.defaultModel);return;}if(event.target.closest('#clearFixedFields')){collect();fixedFields.clear();const top=$('dialogBody').scrollTop;renderDialog();$('dialogBody').scrollTop=top;return;}const button=event.target.closest('[data-download]');if(button)downloadFile(button.dataset.download)});
+ $('dialogBody').addEventListener('click',event=>{const option=event.target.closest('[data-default-model]');if(option){chooseDefaultsVehicle(option.dataset.defaultModel);return;}if(event.target.closest('#clearFixedFields')){collect();fixedFields.clear();const top=$('dialogBody').scrollTop;renderDialog();$('dialogBody').scrollTop=top;return;}const button=event.target.closest('[data-download]');if(button)downloadFile(button.dataset.download)});
  window.addEventListener('storage',event=>{if(!connected&&event.key===KEY){const latest=getSaved();if(latest){rows=latest;render();if(draft&&original&&stable(rows.find(r=>r.id===original.id))!==stable(original))notice('This test changed in another window. Review the latest saved record before saving.',true)}}});
  window.addEventListener('beforeunload',event=>{if(dirty()){event.preventDefault();event.returnValue=''}});
  window.addEventListener('bamco:central-ready',()=>refreshCentral().catch(error=>{connected=false;storageError=error.message;render()}));

@@ -20,6 +20,7 @@ function parseWorksheet(ws){
   let v=value;if(key==='cells.C6'&&typeof v==='number')v=new Date(Math.round((v-25569)*86400000)).toISOString().slice(0,10);
   record.cells[key.slice(6)]=v;mapped++;
  });
+ if(window.EmissionGrades){const calculated=window.EmissionGrades.update(record);if(calculated.error&&Object.entries(record.cells).some(([key,value])=>/^gradeStage[12]_\d$/.test(key)&&value!==''&&value!=null))throw Error(calculated.error);}
  if(window.EmissionGrades)for(const stage of [1,2]){const result=window.EmissionGrades.bounds(record,stage);if(result.error&&!result.empty)throw Error(result.error);}
  if(mapped<10)throw Error('This file does not match the BAMCO emission template.');
  record.id=String(record.cells.C5||'').trim();record.date=record.cells.C6;record.model=record.cells.C15||'';

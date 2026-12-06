@@ -719,42 +719,42 @@ window.EMISSION_SCHEMA={
     [
      "cells.gradeStage1_0",
      "A upper limit (g/km)",
-     "number"
+     "computed"
     ],
     [
      "cells.gradeStage1_1",
      "B upper limit (g/km)",
-     "number"
+     "computed"
     ],
     [
      "cells.gradeStage1_2",
      "C upper limit (g/km)",
-     "number"
+     "computed"
     ],
     [
      "cells.gradeStage1_3",
      "D upper limit (g/km)",
-     "number"
+     "computed"
     ],
     [
      "cells.gradeStage1_4",
      "E upper limit (g/km)",
-     "number"
+     "computed"
     ],
     [
      "cells.gradeStage1_5",
      "F upper limit (g/km)",
-     "number"
+     "computed"
     ],
     [
      "cells.gradeStage1_6",
      "G upper limit (g/km)",
-     "number"
+     "computed"
     ],
     [
      "cells.gradeStage1_7",
      "G+ upper limit (g/km)",
-     "number"
+     "computed"
     ]
    ]
   ],
@@ -764,42 +764,42 @@ window.EMISSION_SCHEMA={
     [
      "cells.gradeStage2_0",
      "A upper limit (g/km)",
-     "number"
+     "computed"
     ],
     [
      "cells.gradeStage2_1",
      "B upper limit (g/km)",
-     "number"
+     "computed"
     ],
     [
      "cells.gradeStage2_2",
      "C upper limit (g/km)",
-     "number"
+     "computed"
     ],
     [
      "cells.gradeStage2_3",
      "D upper limit (g/km)",
-     "number"
+     "computed"
     ],
     [
      "cells.gradeStage2_4",
      "E upper limit (g/km)",
-     "number"
+     "computed"
     ],
     [
      "cells.gradeStage2_5",
      "F upper limit (g/km)",
-     "number"
+     "computed"
     ],
     [
      "cells.gradeStage2_6",
      "G upper limit (g/km)",
-     "number"
+     "computed"
     ],
     [
      "cells.gradeStage2_7",
      "G+ upper limit (g/km)",
-     "number"
+     "computed"
     ]
    ]
   ],
