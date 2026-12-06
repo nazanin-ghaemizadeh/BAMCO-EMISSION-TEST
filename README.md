@@ -37,8 +37,8 @@ the seven-column register scrolls within its own container.
 
 ## Vehicle defaults and register pages
 
-The register is paginated. Fit screen adjusts the number of visible rows to the
-viewport; users may also select 5, 10 or 20 rows per page. All records remain
+The register defaults to 20 tests per page. Users may select 5 or 10 rows, or
+Fit screen to adjust the number of visible rows to the viewport. All records remain
 available to the dashboard and Excel tools.
 
 Vehicle Defaults opens the full record form with opt-in Fixed checkboxes.

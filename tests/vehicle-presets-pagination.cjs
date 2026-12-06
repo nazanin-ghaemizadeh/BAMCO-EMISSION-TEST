@@ -10,8 +10,8 @@ async function setup(records=[],presets=[]){
   if(options.method==='DELETE'){state.records=state.records.filter(x=>x.id!==decodeURIComponent(path.split('id=eq.')[1].split('&')[0]));return [{revision:2}]}
   const saved=structuredClone(options.body.data);state.records=state.records.filter(x=>x.id!==saved.id).concat(saved);return [{revision:2}];
  }};
- for(const name of ['form-schema.js','r83-form-adjustments.js','vehicle-defaults.js','register.js'])w.eval(fs.readFileSync(name,'utf8'));
- await tick();return {dom,w,d,state,change(el,value){el.value=value;el.dispatchEvent(new w.Event('change',{bubbles:true}))},field:key=>d.querySelector('[data-key="cells.'+key+'"]')};
+ for(const name of ['form-schema.js','r83-form-adjustments.js','vehicle-defaults.js','register.js','keyboard-scroll.js'])w.eval(fs.readFileSync(name,'utf8'));
+ await tick();return {dom,w,d,state,change(el,value){el.value=value;if(el.id==='defaultsVehicle'){el.dispatchEvent(new w.Event('input',{bubbles:true}));[...d.querySelectorAll('[data-default-model]')].find(x=>w.EmissionVehicleDefaults.key(x.dataset.defaultModel)===w.EmissionVehicleDefaults.key(value)).click();}else el.dispatchEvent(new w.Event('change',{bubbles:true}))},field:key=>d.querySelector('[data-key="cells.'+key+'"]')};
 }
 function fixed(ctx,key,value){const checkbox=ctx.d.querySelector('[data-fixed="cells.'+key+'"]');checkbox.checked=true;checkbox.dispatchEvent(new ctx.w.Event('change',{bubbles:true}));ctx.field(key).value=value;}
 test('shared defaults persist per vehicle; fixed values, zero and custom lab remain editable in new tests',async t=>{
@@ -33,17 +33,36 @@ test('shared defaults persist per vehicle; fixed values, zero and custom lab rem
 });
 test('switch/discard, failed save and concurrent changes retain defaults draft until explicitly discarded',async t=>{
  const ctx=await setup([],[{id:'a',model:'A',cells:{C14:'Old'},revision:7}]);t.after(()=>ctx.dom.window.close());const {d,state,change,field}=ctx;
- d.getElementById('vehicleDefaults').click();change(d.getElementById('defaultsVehicle'),'A');field('C14').value='Unsaved';change(d.getElementById('defaultsVehicle'),'B');assert.equal(d.getElementById('discardDialog').open,true);d.getElementById('keepEditing').click();assert.equal(field('C14').value,'Unsaved');assert.equal(d.getElementById('defaultsVehicle').value,'A');
+ d.getElementById('vehicleDefaults').click();change(d.getElementById('defaultsVehicle'),'A');field('C14').value='Unsaved';change(d.getElementById('defaultsVehicle'),'B');assert.equal(d.getElementById('discardDialog').open,true);d.getElementById('keepEditing').click();assert.equal(field('C14').value,'Unsaved');assert.equal(d.getElementById('defaultsVehicleName').textContent,'A');
  state.fail=true;await d.getElementById('testForm').onsubmit({preventDefault(){}});assert.equal(d.getElementById('testDialog').open,true);assert.match(d.getElementById('dialogNotice').textContent,/offline/);assert.equal(field('C14').value,'Unsaved');
  state.fail=false;state.conflict=true;await d.getElementById('testForm').onsubmit({preventDefault(){}});assert.match(state.writes.at(-1).path,/revision=eq.7/);assert.match(d.getElementById('dialogNotice').textContent,/changed on another device/);assert.equal(state.presets[0].cells.C14,'Old');
- change(d.getElementById('defaultsVehicle'),'B');d.getElementById('discardChanges').click();assert.equal(d.getElementById('testDialog').open,true);assert.equal(d.getElementById('defaultsVehicle').value,'B');assert.equal(field('C14').value,'');
+ change(d.getElementById('defaultsVehicle'),'B');d.getElementById('discardChanges').click();assert.equal(d.getElementById('testDialog').open,true);assert.equal(d.getElementById('defaultsVehicleName').textContent,'B');assert.equal(field('C14').value,'');
  fixed(ctx,'C14','');await d.getElementById('testForm').onsubmit({preventDefault(){}});assert.match(d.getElementById('dialogNotice').textContent,/Enter a value/);
 });
 test('pagination shows each record once with global numbering, clamps after deletion and resets on page-size change',async t=>{
  const ctx=await setup(Array.from({length:11},(_,i)=>({id:'test-'+String(i+1).padStart(2,'0'),cells:{C6:'1405/08/'+String(i+1).padStart(2,'0')}})));t.after(()=>ctx.dom.window.close());const {d,change}=ctx;
+ assert.equal(d.getElementById('pageSize').value,'20');assert.equal(d.querySelectorAll('#testRows tr').length,11);
  change(d.getElementById('pageSize'),'5');assert.equal(d.querySelectorAll('#testRows tr').length,5);assert.equal(d.getElementById('previousPage').disabled,true);
  const seen=[];for(let page=0;page<3;page++){seen.push(...[...d.querySelectorAll('#testRows tr')].map(tr=>Number(tr.cells[0].textContent)));if(page<2)d.getElementById('nextPage').click()}
  assert.deepEqual(seen,[11,10,9,8,7,6,5,4,3,2,1]);assert.equal(d.getElementById('nextPage').disabled,true);
  d.querySelector('[data-action="delete"]').click();await d.getElementById('confirmDelete').onclick();assert.equal(d.getElementById('pageIndicator').textContent,'Page 2 of 2');assert.equal(d.querySelectorAll('#testRows tr').length,5);
  change(d.getElementById('pageSize'),'10');assert.equal(d.getElementById('pageIndicator').textContent,'Page 1 of 1');assert.equal(d.querySelectorAll('#testRows tr').length,10);
+});
+
+test('vehicle menu filters, supports keyboard selection and Escape, and applies 20 rows by default',async t=>{
+ const ctx=await setup(Array.from({length:27},(_,i)=>({id:'record-'+i,cells:{C15:i%2?'BAC X3 PRO':'Pickup Rely'}})));
+ t.after(()=>ctx.dom.window.close());const {d,w}=ctx;
+ assert.equal(d.querySelectorAll('#testRows tr').length,20);assert.equal(d.getElementById('pageIndicator').textContent,'Page 1 of 2');
+ d.getElementById('vehicleDefaults').click();const picker=d.getElementById('defaultsVehiclePicker');picker.open=true;
+ const input=d.getElementById('defaultsVehicle');input.value='x3';input.dispatchEvent(new w.Event('input',{bubbles:true}));
+ assert.equal(d.querySelector('[data-default-model]').dataset.defaultModel,'BAC X3 PRO');
+ input.focus();input.dispatchEvent(new w.KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));
+ assert.equal(d.activeElement.dataset.defaultModel,'BAC X3 PRO');d.activeElement.click();
+ assert.equal(d.getElementById('defaultsVehicleName').textContent,'BAC X3 PRO');
+ d.getElementById('defaultsVehiclePicker').open=true;d.getElementById('defaultsVehicle').focus();
+ d.activeElement.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+ assert.equal(d.getElementById('defaultsVehiclePicker').open,false);assert.equal(d.getElementById('testDialog').open,true);
+ assert.equal(d.activeElement.id,'defaultsVehicleTrigger');
+ const search=d.getElementById('defaultsVehicle');d.getElementById('defaultsVehiclePicker').open=true;search.value='New model';search.dispatchEvent(new w.Event('input',{bubbles:true}));search.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+ assert.equal(d.getElementById('defaultsVehicleName').textContent,'New model');
 });

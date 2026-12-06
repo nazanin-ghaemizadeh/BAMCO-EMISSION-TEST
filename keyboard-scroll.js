@@ -66,7 +66,7 @@
         event.metaKey || event.shiftKey) return;
 
     const target = event.target instanceof Element ? event.target : document.activeElement;
-    if (!target) return;
+    if (!target || target.closest('.vehicle-combobox')) return;
     const key = event.key && event.key !== 'Unidentified' ? event.key :
       event.code || ({ 38: 'ArrowUp', 40: 'ArrowDown' })[event.keyCode];
     const down = key === 'ArrowDown' || key === 'Down';

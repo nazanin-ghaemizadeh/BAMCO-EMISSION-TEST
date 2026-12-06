@@ -12,7 +12,7 @@
  };
  const central=window.BamcoCentral;let connected=false,revisions={};
  let rows=[],draft=null,original=null,cleanDraft=null,mode='open',pendingFiles=[],inputIndex=0,storageError='',saving=false,lastTrigger=null,autoFilled={};
- let vehicleDefaults=[],defaultsReady=false,fixedFields=new Set(),defaultsBaseline='',defaultsRevision=null,pendingVehicle=null,currentPage=1,pageSize='auto',autoPageSize=5;
+ let vehicleDefaults=[],defaultsReady=false,fixedFields=new Set(),defaultsBaseline='',defaultsRevision=null,pendingVehicle=null,currentPage=1,pageSize='20',autoPageSize=5;
  const references=()=>window.EmissionVehicleDefaults.build(rows,vehicleDefaults);
  const configurable=path=>window.EmissionVehicleDefaults.configurable(path);
  function normalize(r){r.cells??={};r.id=r.cells.C5||r.id;r.date=solarDate(r.cells.C6||r.date);if(r.cells.C6)r.cells.C6=r.date;r.model=r.cells.C15||r.model;r.results??={};r.attachments??=[];r.history??=[];r.phaseData??={};r.limits??={};r.resultUnits??={};r.limitsUnits??={};return r}
@@ -129,9 +129,26 @@
  function vehiclePicker(){
   if(!['create','edit','defaults'].includes(mode))return '';
   const models=references().models,current=String(draft.cells?.C15||draft.model||'').trim();if(current&&!models.includes(current))models.unshift(current);
-  if(mode==='defaults')return '<section class="vehicle-preset defaults-preset"><label for="defaultsVehicle">Vehicle type</label><input id="defaultsVehicle" list="defaultsVehicleOptions" value="'+esc(current)+'" maxlength="120" placeholder="Choose a vehicle or enter a new model"><datalist id="defaultsVehicleOptions">'+models.map(model=>'<option value="'+esc(model)+'"></option>').join('')+'</datalist><p class="preset-help">Select <strong>Fixed</strong> beside each field to reuse its value in new tests. Every copied value remains editable. Unchecked fields will be blank.</p><div class="defaults-summary"><span id="fixedCount">'+fixedFields.size+' fixed fields</span><button type="button" class="btn" id="clearFixedFields" '+(!current?'disabled':'')+'>Clear selection</button></div></section>';
+  if(mode==='defaults')return '<section class="vehicle-preset defaults-preset"><span class="vehicle-picker-label" id="defaultsVehicleLabel">Vehicle type</span><details class="vehicle-combobox" id="defaultsVehiclePicker"><summary id="defaultsVehicleTrigger" aria-labelledby="defaultsVehicleLabel defaultsVehicleName"><span class="vehicle-picker-icon" aria-hidden="true">'+vehicleIcon()+'</span><span id="defaultsVehicleName">'+esc(current||'Select a vehicle')+'</span><svg class="vehicle-picker-chevron" viewBox="0 0 20 20" aria-hidden="true"><path d="m5 7 5 5 5-5"/></svg></summary><div class="vehicle-menu"><div class="vehicle-search"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4 4"/></svg><input id="defaultsVehicle" type="text" autocomplete="off" maxlength="120" aria-label="Search vehicles" placeholder="Search or add a vehicle…"></div><div class="preset-vehicle-options" id="defaultsVehicleOptions" role="group" aria-label="Available vehicles">'+vehicleOptions('')+'</div></div></details><p class="preset-help">Select <strong>Fixed</strong> beside each field to reuse its value in new tests. Every copied value remains editable. Unchecked fields will be blank.</p><div class="defaults-summary"><span id="fixedCount">'+fixedFields.size+' fixed fields</span><button type="button" class="btn" id="clearFixedFields" '+(!current?'disabled':'')+'>Clear selection</button></div></section>';
   return '<section class="vehicle-preset"><label for="vehiclePreset">Vehicle type</label><select id="vehiclePreset"><option value="">Select a vehicle…</option>'+models.map(model=>'<option value="'+esc(model)+'" '+(model===current?'selected':'')+'>'+esc(model)+'</option>').join('')+'</select><details id="vehiclePresetSources" class="preset-sources" hidden><summary>View copied fields</summary><div></div></details></section>';
  }
+ function vehicleIcon(){return '<svg viewBox="0 0 24 24" fill="none"><path d="m5 9 2-5h10l2 5M5 9h14l2 3v6H3v-6l2-3Z"/><path d="M6 18v2m12-2v2M6 13h2m8 0h2"/></svg>'}
+ function vehicleOptions(query){
+  const key=window.EmissionVehicleDefaults.key,search=key(query),models=references().models;
+  const matches=models.filter(model=>key(model).includes(search));
+  let html=matches.map(model=>{
+   const saved=vehicleDefaults.find(item=>key(item.model)===key(model)),count=Object.keys(saved?.cells||{}).length,selected=key(draft?.model)===key(model);
+   return '<button type="button" class="vehicle-option'+(selected?' is-selected':'')+'" data-default-model="'+esc(model)+'" aria-pressed="'+selected+'"><span class="vehicle-option-icon" aria-hidden="true">'+vehicleIcon()+'</span><span class="vehicle-option-text"><strong>'+esc(model)+'</strong><small>'+(saved?count+' fixed fields':'No saved defaults')+'</small></span><svg class="vehicle-option-check" viewBox="0 0 20 20" aria-hidden="true"><path d="m4 10 4 4 8-8"/></svg></button>';
+  }).join('');
+  if(search&&!models.some(model=>key(model)===search))html+='<button type="button" class="vehicle-option vehicle-option-new" data-default-model="'+esc(query.trim())+'"><span class="vehicle-option-icon" aria-hidden="true">＋</span><span class="vehicle-option-text"><strong>Add '+esc(query.trim())+'</strong><small>Define defaults for a new vehicle</small></span></button>';
+  return html||'<p class="preset-vehicle-options-empty">Type a model name to add a vehicle.</p>';
+ }
+ function chooseDefaultsVehicle(next){
+  if(!next||next===draft.model){$('defaultsVehiclePicker').open=false;$('defaultsVehicleTrigger').focus();return;}
+  $('defaultsVehiclePicker').open=false;
+  if(dirty()){pendingVehicle=next;$('discardDialog').showModal()}else loadDefaults(next);
+ }
+ function closeVehiclePicker(){const picker=$('defaultsVehiclePicker');if(!picker?.open)return false;picker.open=false;$('defaultsVehicleTrigger').focus();return true;}
  function refreshReferenceOptions(){
   if(!draft||mode==='defaults')return;const catalog=references();
   for(const [select,values,placeholder] of [[$('vehiclePreset'),catalog.models,'Select a vehicle…']]){
@@ -156,11 +173,11 @@
   const key=window.EmissionVehicleDefaults.key(model),saved=vehicleDefaults.find(item=>item.id===key);
   draft=normalize({id:'',model:saved?.model||model.trim(),cells:{...(saved?.cells||{}),C15:saved?.model||model.trim()}});
   fixedFields=new Set(Object.keys(saved?.cells||{}).map(cell=>'cells.'+cell).filter(configurable));defaultsRevision=saved?.revision??null;
-  defaultsBaseline=defaultsSnapshot();renderDialog();$('dialogBody').scrollTop=0;$('defaultsVehicle').focus();
+  defaultsBaseline=defaultsSnapshot();renderDialog();$('dialogBody').scrollTop=0;$('defaultsVehicleTrigger').focus();
  }
  function openDefaults(){
   if(!connected||!defaultsReady){$('pageNotice').textContent='Vehicle defaults are not available. Reopen this page from Task Management.';central.ask();return;}
-  mode='defaults';original=null;cleanDraft=null;pendingFiles=[];pendingVehicle=null;lastTrigger=$('vehicleDefaults');loadDefaults('');$('testDialog').showModal();document.body.classList.add('dialog-open');$('defaultsVehicle').focus();
+  mode='defaults';original=null;cleanDraft=null;pendingFiles=[];pendingVehicle=null;lastTrigger=$('vehicleDefaults');loadDefaults('');$('testDialog').showModal();document.body.classList.add('dialog-open');$('defaultsVehicleTrigger').focus();
  }
  async function saveDefaults(){
   collect();if(!draft.model)return notice('Choose a vehicle first.',true);
@@ -238,17 +255,25 @@
  let resizeTimer;window.addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{if(pageSize==='auto')render()},100)});
  $('testRows').onclick=event=>{const action=event.target.closest('[data-action]');if(action){if(action.dataset.action==='excel'){window.BAMCOExcel?.exportOne(action.dataset.id);return}open(action.dataset.action,action.dataset.id,action)}};
  $('closeDialog').onclick=close;$('cancelDialog').onclick=close;
- $('testDialog').addEventListener('cancel',event=>{event.preventDefault();close()});
+ $('testDialog').addEventListener('cancel',event=>{event.preventDefault();if(!closeVehiclePicker())close()});
  $('keepEditing').onclick=()=>{pendingVehicle=null;$('discardDialog').close()};$('discardChanges').onclick=()=>{if(pendingVehicle!==null){const next=pendingVehicle;pendingVehicle=null;$('discardDialog').close();loadDefaults(next)}else finishClose()};
  $('discardDialog').addEventListener('cancel',()=>{pendingVehicle=null});
  $('editRecord').onclick=()=>{mode='edit';renderDialog();collect();cleanDraft=clone(draft);focusFormStart()};
  $('testForm').onsubmit=save;$('confirmDelete').onclick=remove;
- $('dialogBody').addEventListener('input',event=>{if(event.target.dataset.key){collectOne(event.target);refreshCalculations()}});
- $('dialogBody').addEventListener('change',event=>{
-  if(event.target.id==='defaultsVehicle'){
-   const next=event.target.value.trim();if(next===draft.model)return;
-   if(dirty()){pendingVehicle=next;event.target.value=draft.model;$('discardDialog').showModal()}else loadDefaults(next);return;
+ $('dialogBody').addEventListener('input',event=>{if(event.target.id==='defaultsVehicle'){$('defaultsVehicleOptions').innerHTML=vehicleOptions(event.target.value);return;}if(event.target.dataset.key){collectOne(event.target);refreshCalculations()}});
+ $('dialogBody').addEventListener('keydown',event=>{
+  const picker=event.target.closest('.vehicle-combobox');if(!picker)return;
+  if(event.key==='Escape'&&picker.open){event.preventDefault();event.stopPropagation();closeVehiclePicker();return;}
+  const options=[...picker.querySelectorAll('[data-default-model]')],index=options.indexOf(event.target);
+  if(event.key==='ArrowDown'||event.key==='ArrowUp'){
+   event.preventDefault();picker.open=true;const next=event.key==='ArrowDown'?(index+1)%options.length:index<0?options.length-1:(index-1+options.length)%options.length;options[next]?.focus();
+  }else if(event.key==='Enter'&&event.target.id==='defaultsVehicle'){
+   event.preventDefault();const exact=options.find(option=>window.EmissionVehicleDefaults.key(option.dataset.defaultModel)===window.EmissionVehicleDefaults.key(event.target.value));(exact||options[0])?.click();
   }
+ });
+ document.addEventListener('click',event=>{const picker=$('defaultsVehiclePicker');if(picker?.open&&!picker.contains(event.target))picker.open=false;});
+ $('dialogBody').addEventListener('focusout',event=>{const picker=event.target.closest('.vehicle-combobox');if(picker&&event.relatedTarget&&!picker.contains(event.relatedTarget))picker.open=false;});
+ $('dialogBody').addEventListener('change',event=>{
   if(event.target.dataset.fixed){
    const path=event.target.dataset.fixed,checked=event.target.checked;collect();if(checked)fixedFields.add(path);else fixedFields.delete(path);
    const row=event.target.closest('tr'),control=row.querySelector('[data-key]');control.disabled=!checked;row.classList.toggle('is-fixed',checked);$('fixedCount').textContent=fixedFields.size+' fixed fields';if(checked)control.focus();return;
@@ -258,7 +283,7 @@
   const input=event.target;if(input.dataset.key){collectOne(input);if(input.dataset.key==='cyclePhaseCount'||input.dataset.key==='cycle'){collect();const top=$('dialogBody').scrollTop;renderDialog();$('dialogBody').scrollTop=top}else refreshCalculations()}
   if(input.id==='recordAttachments'){const files=[...input.files];if(files.some(file=>file.size>52428800)){notice('Each attachment must be no larger than 50 MB.',true);input.value='';return}collect();pendingFiles.push(...files.map(file=>({id:uuid(),file})));const top=$('dialogBody').scrollTop;renderDialog();$('dialogBody').scrollTop=top}
  });
- $('dialogBody').addEventListener('click',event=>{if(event.target.closest('#clearFixedFields')){collect();fixedFields.clear();const top=$('dialogBody').scrollTop;renderDialog();$('dialogBody').scrollTop=top;return;}const button=event.target.closest('[data-download]');if(button)downloadFile(button.dataset.download)});
+ $('dialogBody').addEventListener('click',event=>{const option=event.target.closest('[data-default-model]');if(option){chooseDefaultsVehicle(option.dataset.defaultModel);return;}if(event.target.closest('#clearFixedFields')){collect();fixedFields.clear();const top=$('dialogBody').scrollTop;renderDialog();$('dialogBody').scrollTop=top;return;}const button=event.target.closest('[data-download]');if(button)downloadFile(button.dataset.download)});
  window.addEventListener('storage',event=>{if(!connected&&event.key===KEY){const latest=getSaved();if(latest){rows=latest;render();if(draft&&original&&stable(rows.find(r=>r.id===original.id))!==stable(original))notice('This test changed in another window. Review the latest saved record before saving.',true)}}});
  window.addEventListener('beforeunload',event=>{if(dirty()){event.preventDefault();event.returnValue=''}});
  window.addEventListener('bamco:central-ready',()=>refreshCentral().catch(error=>{connected=false;storageError=error.message;render()}));
