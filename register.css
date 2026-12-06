@@ -161,3 +161,6 @@ body.dialog-open{overflow:hidden}
 .grade-result{padding:14px 18px;background:#eaf5ee;border:1px solid #d7e9de;border-radius:12px;color:#245e49;line-height:1.6;margin-top:10px}
 
 .grade-input-status{margin:12px 0 0;color:#7b6744;font-size:14px;line-height:1.5}.field-value[data-calculated^="cells.gradeStage"]{display:block;padding:10px 13px;border-radius:10px;background:#edf5f1;color:#245e49;font-variant-numeric:tabular-nums}
+
+.defaults-summary-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+@media(max-width:760px){.defaults-summary{flex-wrap:wrap}.defaults-summary-actions{margin-left:auto}}

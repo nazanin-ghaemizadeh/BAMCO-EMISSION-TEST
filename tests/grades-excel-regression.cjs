@@ -114,10 +114,10 @@ test('all requested charts forecast; environment cycle switches only measured ph
  for(const [id,y] of [['temperatureEnvironment',31],['humidityEnvironment',11],['pressureEnvironment',1011]]){const phase=d.getElementById(id+'Phase');assert.deepEqual([...phase.options].map(o=>o.text),['Urban','Extra Urban']);phase.value='p2';phase.dispatchEvent(new w.Event('change',{bubbles:true}));const c=latest(id);assert.equal(c.data.datasets[0].label,'Extra Urban');assert.equal(c.data.datasets[0].data[0].x,152);assert.equal(c.data.datasets[0].data[0].y,y);assert.equal(c.options.scales.x.title.text,'Combined CO₂ (g/km)');const select=d.getElementById(id+'Forecast');assert.equal(select.options.length,3);select.value='last3';select.dispatchEvent(new w.Event('change',{bubbles:true}));assert.ok(latest(id).data.datasets.some(ds=>/Forecast/.test(ds.label)));}
  assert.equal(d.getElementById('massForecastMethod').options.length,3);assert.ok(!d.getElementById('dashboardPanel').textContent.includes('Separate series'));
 });
-test('new A5PRO and Pickup Rely defaults preselect X3 fields without copying values; all form and Excel fields align',async t=>{
+test('new A5PRO and Pickup Rely defaults start unselected; all form and Excel fields align',async t=>{
  const source={id:'bac x3 pro',model:'BAC X3 PRO',revision:3,cells:{C14:'X3 manufacturer',C21:'M1',C30:'CVT',C31:'FWD',C110:1290,gradeVan:'No',gradeStage1_0:112}};
  const {dom,w,d}=browser([...common,'vehicle-defaults.js','register.js','excel-export.js','excel-import.js'],[fixture('a','A5PRO'),fixture('b','Pickup Rely')],[source]);t.after(()=>dom.window.close());await new Promise(setImmediate);
- const expected=Object.keys(source.cells).filter(k=>w.EmissionVehicleDefaults.configurable('cells.'+k)).sort();
+ const expected=[];
  d.getElementById('vehicleDefaults').click();
  for(const model of ['A5PRO','Pickup Rely']){
   d.querySelector('[data-default-model="'+model+'"]').click();
