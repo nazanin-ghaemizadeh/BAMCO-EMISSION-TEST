@@ -161,3 +161,10 @@ body.dialog-open{overflow:hidden}
 .grade-result{padding:14px 18px;background:#eaf5ee;border:1px solid #d7e9de;border-radius:12px;color:#245e49;line-height:1.6;margin-top:10px}
 
 .grade-input-status{margin:12px 0 0;color:#7b6744;font-size:14px;line-height:1.5}.field-value[data-calculated^="cells.gradeStage"]{display:block;padding:10px 13px;border-radius:10px;background:#edf5f1;color:#245e49;font-variant-numeric:tabular-nums}
+
+.defaults-picker-row{display:flex;align-items:flex-start;gap:12px;max-width:660px}
+.defaults-picker-row .vehicle-combobox{flex:1;min-width:0}
+.defaults-picker-row .vehicle-combobox>summary{height:56px;min-height:56px}
+#defaultsSaveSlot{flex:none}
+#defaultsSaveSlot .btn{height:56px;min-height:56px;border-radius:14px;display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;margin:0;padding:0 20px}
+@media(max-width:480px){.defaults-picker-row{gap:8px}#defaultsSaveSlot .btn{padding:0 10px}.defaults-picker-row .vehicle-combobox>summary{gap:6px;padding:8px}.defaults-picker-row .vehicle-picker-icon{display:none}}

@@ -47,5 +47,12 @@
    return {model:models.find(value=>key(value)===key(selected))||text(selected),cells};
   }};
  }
- window.EmissionVehicleDefaults=Object.freeze({build,laboratory,key,configurable});
+ function seedFromTest(records,selected,paths){
+  const fields=[...paths].filter(configurable).map(path=>path.slice(6));
+  const read=(row,field)=>field==='C110'?mass(row):row.cells?.[field]??'';
+  const filled=value=>String(value??'').trim()!=='';
+  const candidates=records.filter(row=>!row.demo&&key(model(row))===key(selected)).sort((a,b)=>fields.filter(f=>filled(read(b,f))).length-fields.filter(f=>filled(read(a,f))).length||dateRank(b)-dateRank(a)||text(b.id).localeCompare(text(a.id)));
+  const row=candidates[0];return Object.fromEntries(fields.map(field=>[field,row?read(row,field):'']));
+ }
+ window.EmissionVehicleDefaults=Object.freeze({build,laboratory,key,configurable,seedFromTest});
 })();

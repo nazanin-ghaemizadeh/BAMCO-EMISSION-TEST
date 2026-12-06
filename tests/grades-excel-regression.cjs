@@ -114,7 +114,7 @@ test('all requested charts forecast; environment cycle switches only measured ph
  for(const [id,y] of [['temperatureEnvironment',31],['humidityEnvironment',11],['pressureEnvironment',1011]]){const phase=d.getElementById(id+'Phase');assert.deepEqual([...phase.options].map(o=>o.text),['Urban','Extra Urban']);phase.value='p2';phase.dispatchEvent(new w.Event('change',{bubbles:true}));const c=latest(id);assert.equal(c.data.datasets[0].label,'Extra Urban');assert.equal(c.data.datasets[0].data[0].x,152);assert.equal(c.data.datasets[0].data[0].y,y);assert.equal(c.options.scales.x.title.text,'Combined CO₂ (g/km)');const select=d.getElementById(id+'Forecast');assert.equal(select.options.length,3);select.value='last3';select.dispatchEvent(new w.Event('change',{bubbles:true}));assert.ok(latest(id).data.datasets.some(ds=>/Forecast/.test(ds.label)));}
  assert.equal(d.getElementById('massForecastMethod').options.length,3);assert.ok(!d.getElementById('dashboardPanel').textContent.includes('Separate series'));
 });
-test('new A5PRO and Pickup Rely defaults preselect X3 fields without copying values; all form and Excel fields align',async t=>{
+test('new A5PRO and Pickup Rely defaults preselect X3 fields using their own tests; all form and Excel fields align',async t=>{
  const source={id:'bac x3 pro',model:'BAC X3 PRO',revision:3,cells:{C14:'X3 manufacturer',C21:'M1',C30:'CVT',C31:'FWD',C110:1290,gradeVan:'No',gradeStage1_0:112}};
  const {dom,w,d}=browser([...common,'vehicle-defaults.js','register.js','excel-export.js','excel-import.js'],[fixture('a','A5PRO'),fixture('b','Pickup Rely')],[source]);t.after(()=>dom.window.close());await new Promise(setImmediate);
  const expected=Object.keys(source.cells).filter(k=>w.EmissionVehicleDefaults.configurable('cells.'+k)).sort();
@@ -122,14 +122,23 @@ test('new A5PRO and Pickup Rely defaults preselect X3 fields without copying val
  for(const model of ['A5PRO','Pickup Rely']){
   d.querySelector('[data-default-model="'+model+'"]').click();
   assert.deepEqual([...new Set([...d.querySelectorAll('[data-fixed]:checked')].map(e=>e.dataset.fixed.slice(6)))].sort(),expected);
-  for(const key of expected)assert.equal(d.querySelector('[data-key="cells.'+key+'"]').value,'',key);
+  for(const key of expected)assert.equal(d.querySelector('[data-key="cells.'+key+'"]').value,String(fixture().cells[key]??''),key);
+  assert.ok(d.getElementById('defaultsSaveSlot').contains(d.getElementById('saveRecord')));assert.equal(d.querySelectorAll('#saveRecord').length,1);
   assert.equal(w.lastWrite,undefined);
  }
  const visible=Array.from(w.EMISSION_SCHEMA.groups.flatMap(([,f])=>f)).filter(([key,,type])=>type!=='computed'||key==='cells.C111'||key==='cells.gradeCalculation'||/^cells\.gradeStage[12]_\d$/.test(key));
  const defaultsKeys=[...new Set([...d.querySelectorAll('[data-field]')].map(e=>e.dataset.field))].sort();
  assert.deepEqual(defaultsKeys,[...visible.filter(([key])=>!['cells.E103','cells.gradeCalculation'].includes(key)).map(([key])=>key)].sort());
  d.getElementById('cancelDialog').click();d.getElementById('createTest').click();
+ assert.ok(d.querySelector('.dialog-actions').contains(d.getElementById('saveRecord')));
  assert.deepEqual([...new Set([...d.querySelectorAll('[data-field]')].map(e=>e.dataset.field))].sort(),visible.map(([key])=>key).sort());
  const readLabels=wb=>{const labels=[];wb.worksheets[0].eachRow(row=>{const v=row.getCell(2).value;if(v&&!row.getCell(1).value&&!['FIELD','FILE NAME','Calculated grade'].includes(v))labels.push(v)});return labels.sort()};
  for(const template of [true,false]){const wb=w.BAMCOExcel.buildWorkbook({id:'parity',cells:{}},{template});assert.deepEqual(readLabels(wb),visible.map(([,label])=>label).sort());const lab=[];wb.worksheets[0].eachRow(row=>{if(row.getCell(2).value==='Laboratory')lab.push(row.getCell(3).dataValidation.formulae[0])});assert.match(lab[0],/ISQI/);}
+});
+
+test('defaults seed uses one most complete same-vehicle test and never combines vehicles or test records',t=>{
+ const {dom,w}=browser([...common,'vehicle-defaults.js']);t.after(()=>dom.window.close());
+ const records=[{id:'a',cells:{C15:'A5PRO',C6:'1405/07/01',C14:'A maker',C27:1500,C36:'-',C110:1400}},{id:'b',cells:{C15:'A5PRO',C6:'1405/08/01',C14:'Different maker',C30:'AT'}},{id:'x',cells:{C15:'BAC X3 PRO',C14:'Wrong maker',C27:1498,C30:'CVT',C110:1290}}];
+ const cells=w.EmissionVehicleDefaults.seedFromTest(records,'A5PRO',['cells.C14','cells.C27','cells.C30','cells.C36','cells.C110','cells.C5','cells.E103']);
+ assert.equal(cells.C14,'A maker');assert.equal(cells.C27,1500);assert.equal(cells.C36,'-');assert.equal(cells.C110,1400);assert.equal(cells.C30,'');assert.equal(cells.C5,undefined);assert.equal(cells.E103,undefined);
 });
