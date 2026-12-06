@@ -195,7 +195,7 @@
   const records=chronological(list.filter(r=>phaseValue(r,'CO2','combined')!=null&&r[key]!=null)),points=records.map(r=>({x:phaseValue(r,'CO2','combined'),y:r[key]}));
   const values=points.map(p=>p.y),min=values.length?Math.min(...values):0,max=values.length?Math.max(...values):1,padding=Math.max(max-min,unit==='°C'?2:1)*.3;
   const ordered=records.map((r,i)=>({point:points[i],record:r})).sort((a,b)=>a.point.x-b.point.x);
-  const datasets=[{label,data:ordered.map(item=>item.point),meta:ordered.map(item=>meta(item.record)),borderColor:color,backgroundColor:color,pointRadius:4,showLine:true,tension:.4,cubicInterpolationMode:'monotone'},...predictionSeries(points,state[id+'Forecast'],label,records[0]?.model,'Combined CO₂ (g/km)')];
+  const datasets=[{label,data:ordered.map(item=>item.point),meta:ordered.map(item=>meta(item.record)),borderColor:color,backgroundColor:color,pointRadius:4,showLine:false},...predictionSeries(points,state[id+'Forecast'],label,records[0]?.model,'Combined CO₂ (g/km)')];
   make(id,'scatter',[],datasets,unit,{scales:{x:{type:'linear',title:{display:true,text:'Combined CO₂ (g/km)'},grid:{display:false}},y:{beginAtZero:false,suggestedMin:min-padding,suggestedMax:max+padding,title:{display:true,text:unit},grid:{color:'#e7eeea'}}}});
  }
 
