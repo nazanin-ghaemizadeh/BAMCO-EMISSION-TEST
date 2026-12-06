@@ -30,7 +30,7 @@
   const match=value.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
   return match?Number(match[1]+match[2].padStart(2,'0')+match[3].padStart(2,'0')):0;
  }
- function configurable(path){return !["cells.C5","cells.C6","cells.C15"].includes(path)&&window.EMISSION_SCHEMA.groups.some(([,items])=>items.some(([key,,type])=>key===path&&type!=="computed"));}
+ function configurable(path){return !["cells.C5","cells.C6","cells.C15","cells.E103"].includes(path)&&window.EMISSION_SCHEMA.groups.some(([,items])=>items.some(([key,,type])=>key===path&&type!=="computed"));}
  function build(records,configured=[]){
   const rows=records.filter(row=>!row.demo).slice().sort((a,b)=>dateRank(b)-dateRank(a)||text(b.updatedAt||b.updated_at).localeCompare(text(a.updatedAt||a.updated_at))),models=unique([...rows.map(model),...configured.map(item=>item.model)]);
   return {models,laboratories:laboratories.map(({value,label})=>({value,label})),defaults(selected){

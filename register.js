@@ -81,14 +81,14 @@
  function field(label,path,type='text',options='',section=-1,valueOverride){
   if(path==='cells.C6'){type='text';label='Date (Solar Hijri)';}
   if(path==='cells.C9'){type='select';options=references().laboratories;}
-  const inferred=gradeFeatureValue(path);if(inferred){type='computed';valueOverride=inferred;}
+  const inferred=gradeFeatureValue(path);if(inferred)valueOverride=inferred;
   const value=path==='cells.C111'?massRatio(draft):valueOverride!==undefined?valueOverride:getPath(draft,path),editable=['edit','create','defaults'].includes(mode),id='record-field-'+(++inputIndex);
   let cell;
   if(mode==='defaults'&&!configurable(path)&&!/^cells\.gradeStage[12]_\d$/.test(path)&&!inferred)cell='<span class="field-hint">'+(path==='cells.C15'?esc(draft.model):type==='computed'?'Calculated in each test':'Generated for each new test')+'</span>';
   else if(!editable||type==='computed')cell='<span class="field-value" '+(type==='computed'?'data-calculated="'+esc(path)+'"':'')+'>'+esc(display(value))+'</span>';
   else{
    const readOnly=path==='cells.C5'&&mode!=='create';
-   const attrs=(mode==='defaults'&&!fixedFields.has(path)?' disabled ':'')+(path==='cells.C6'?' placeholder="1405/08/09" inputmode="numeric" pattern="[0-9۰-۹٠-٩]{4}/[0-9۰-۹٠-٩]{2}/[0-9۰-۹٠-٩]{2}" ':'')+' id="'+id+'" data-key="'+esc(path)+'" data-section="'+section+'" '+(readOnly?'readonly ':'')+(path==='cells.C5'?'required maxlength="128" ':'')+(path==='cyclePhaseCount'?'min="1" max="8" ':'');
+   const attrs=(inferred?' data-derived-feature="true" ':'')+(mode==='defaults'&&!fixedFields.has(path)?' disabled ':'')+(path==='cells.C6'?' placeholder="1405/08/09" inputmode="numeric" pattern="[0-9۰-۹٠-٩]{4}/[0-9۰-۹٠-٩]{2}/[0-9۰-۹٠-٩]{2}" ':'')+' id="'+id+'" data-key="'+esc(path)+'" data-section="'+section+'" '+(readOnly?'readonly ':'')+(path==='cells.C5'?'required maxlength="128" ':'')+(path==='cyclePhaseCount'?'min="1" max="8" ':'');
    if(path==='cells.C9'){
     cell='<select'+attrs+'>'+laboratoryOptions(value)+'</select>';
    }else if(type==='select'){
@@ -98,7 +98,7 @@
     cell='<textarea'+attrs+' rows="2">'+esc(value??'')+'</textarea>';
    }else{const precise=/^cells\.gradeStage[12]_\d$/.test(path)&&number(value)!=null,shown=precise?String(Number(Number(value).toFixed(6))):value??'';cell='<input'+attrs+' type="'+type+'" '+(type==='number'?'step="any" ':'')+(precise?'data-precise-value="'+esc(value)+'" data-displayed-value="'+shown+'" ':'')+'value="'+esc(shown)+'">';}
   }
-  const fixed=mode==='defaults'&&configurable(path)&&!inferred?'<label class="fixed-toggle"><input type="checkbox" data-fixed="'+esc(path)+'" '+(fixedFields.has(path)?'checked ':'')+'aria-label="Use '+esc(label)+' as a default"><span>Fixed</span></label>':'';
+  const fixed=mode==='defaults'&&configurable(path)?'<label class="fixed-toggle"><input type="checkbox" data-fixed="'+esc(path)+'" '+(fixedFields.has(path)?'checked ':'')+'aria-label="Use '+esc(label)+' as a default"><span>Fixed</span></label>':'';
   return '<tr'+(/^cells\.grade(?:Automatic|AWD)$/.test(path)?' data-grade-feature-row="'+path+'" data-inferred="'+Boolean(inferred)+'"':'')+(path==='cells.gradeTable2Rule'?' data-grade-commercial'+(draft.cells.C21==='M1'?' hidden':''):'')+(mode==='defaults'?' class="default-field'+(fixedFields.has(path)?' is-fixed':'')+'"':'')+'><th scope="row">'+(editable&&type!=='computed'&&!(mode==='defaults'&&!configurable(path))?'<label for="'+id+'">'+esc(label)+'</label>':esc(label))+fixed+'</th><td>'+cell+'</td></tr>';
  }
  function laboratoryOptions(value){
@@ -123,7 +123,7 @@
   inputIndex=0;syncGradeLimits();
   $('dialogMode').textContent=mode==='defaults'?'VEHICLE DEFAULTS':mode==='create'?'CREATE TEST':mode==='delete'?'DELETE TEST':mode==='edit'?'EDIT TEST':'TEST DETAILS';
   $('dialogTitle').textContent=mode==='defaults'?(draft.model||'Define fixed fields'):mode==='create'?'New emission test':draft.id;
-  $('dialogBody').innerHTML=vehiclePicker()+(mode==='defaults'&&!draft.model?'':GROUPS.map(([name,fields],section)=>'<section class="record-section" data-record-section="'+section+'"><h3>'+String(section+1).padStart(2,'0')+' · '+esc(name)+'</h3><table class="field-table"><colgroup><col class="field-label-col"><col class="field-value-col"></colgroup><tbody>'+(name==='CO2 GRADE CALCULATOR INPUTS'?gradeInputRows(section):'')+fields.filter(([key,,type])=>type!=='computed'||key==='cells.C111'||/^cells\.gradeStage[12]_\d$/.test(key)||getPath(draft,key)!=null&&getPath(draft,key)!=='').map(([key,label,type,opts])=>field(label,key,type||'text',opts||'',section)).join('')+'</tbody></table>'+gradeSection(name)+'</section>').join(''));
+  $('dialogBody').innerHTML=vehiclePicker()+(mode==='defaults'&&!draft.model?'':GROUPS.map(([name,fields],section)=>'<section class="record-section" data-record-section="'+section+'"><h3>'+String(section+1).padStart(2,'0')+' · '+esc(name)+'</h3><table class="field-table"><colgroup><col class="field-label-col"><col class="field-value-col"></colgroup><tbody>'+(name==='CO2 GRADE CALCULATOR INPUTS'?gradeInputRows(section):'')+fields.filter(([key,,type])=>(mode!=='defaults'||key!=='cells.E103')&&(type!=='computed'||key==='cells.C111'||/^cells\.gradeStage[12]_\d$/.test(key)||getPath(draft,key)!=null&&getPath(draft,key)!=='')).map(([key,label,type,opts])=>field(label,key,type||'text',opts||'',section)).join('')+'</tbody></table>'+gradeSection(name)+'</section>').join(''));
   $('saveRecord').hidden=!['edit','create','defaults'].includes(mode);$('saveRecord').textContent=mode==='defaults'?'Save Defaults':'Save Test';$('saveRecord').disabled=mode==='defaults'&&!draft.model;$('editRecord').hidden=mode!=='open';$('confirmDelete').hidden=mode!=='delete';$('cancelDialog').textContent=['edit','create','defaults'].includes(mode)?'Cancel':'Close';
   $('dialogNotice').className='';
   $('dialogNotice').textContent=mode==='defaults'?'Only checked fields are saved as defaults.':mode==='delete'?'Delete this test and remove it from the register?':mode==='create'?'':mode==='edit'?'Changes are applied when you select Save Test.':'';
@@ -134,7 +134,7 @@
  }
  function gradeInputRows(section){
   if(!window.EmissionGrades)return '';
-  return [['cells.C21','Vehicle Category','select','M1|M2|M3|N1|N2|N3'],['cells.C110','Mass in Running Order (kg)','number',''],['cells.E103','Combined CO₂ (g/km)','number','']].map(([path,label,type,options])=>{
+  return [['cells.C21','Vehicle Category','select','M1|M2|M3|N1|N2|N3'],['cells.C110','Mass in Running Order (kg)','number','']].map(([path,label,type,options])=>{
    const value=path==='cells.E103'?window.EmissionGrades.combined(draft):getPath(draft,path);
    // Reuse a recorded value; only missing values need a second entry point.
    if(value!=null&&value!=='')return '<tr><th scope="row">'+esc(label)+'</th><td><span class="field-value" data-grade-reused="'+path+'">'+esc(display(value))+'</span></td></tr>';
@@ -144,12 +144,12 @@
  function gradeSection(name){
   if(!window.EmissionGrades)return '';
   if(name==='CO2 GRADE CALCULATOR INPUTS')return '<p class="grade-input-status" id="gradeInputStatus" role="status" '+(!gradeInputError?'hidden':'')+'>'+esc(gradeInputError)+'</p>';
-  const match=name.match(/CO2 GRADE LIMITS — STAGE (\d)/);if(!match)return '';
-  return '<div class="grade-result" data-grade-summary="'+match[1]+'">'+gradeSummary(Number(match[1]))+'</div>';
+  const match=name.match(/CO2 GRADE LIMITS — STAGE (\d)/);if(!match||mode==='defaults')return '';
+  const summary=gradeSummary(Number(match[1]));return '<div class="grade-result" data-grade-summary="'+match[1]+'" '+(!summary?'hidden':'')+'>'+summary+'</div>';
  }
  function gradeSummary(stage){
   const result=window.EmissionGrades.evaluate(draft,stage);
-  return result.error?'—':esc('Combined CO₂: '+display(result.co2)+' g/km · Stage '+stage+' grade: '+result.grade);
+  return result.error?'':esc('Combined CO₂: '+display(result.co2)+' g/km · Stage '+stage+' grade: '+result.grade);
  }
  function syncGradeLimits(){
   if(!window.EmissionGrades||!draft)return;
@@ -237,13 +237,13 @@
   if(first?.type==='text')first.setSelectionRange(first.value.length,first.value.length);
  }
  function open(modeName,id,trigger){if(!connected&&modeName!=='create')return;if(modeName==='create'&&connected&&!defaultsReady){$('pageNotice').textContent='Vehicle defaults could not be loaded. Please reconnect before creating a test.';return;} const selected=id?rows.find(r=>r.id===id):null;if(id&&!selected)return;mode=modeName;gradeInputSignature=null;original=selected?clone(selected):null;draft=selected?clone(selected):newTest();autoFilled={};pendingVehicle=null;if(draft?.cells){const mass=runningMass(draft);if(mass>0)draft.cells.C110=mass;}pendingFiles=[];lastTrigger=trigger||document.activeElement;renderDialog();if(['edit','create'].includes(mode)){collect();cleanDraft=clone(draft)}else cleanDraft=null;$('testDialog').showModal();document.body.classList.add('dialog-open');focusFormStart();}
- function collectOne(el,changed=false){const key=el.dataset.key;if(!key||el.readOnly||el.disabled)return;const value=el.dataset.preciseValue!==undefined&&el.value===el.dataset.displayedValue?Number(el.dataset.preciseValue):el.type==='number'?(el.value===''?(key.startsWith('results.')||key.startsWith('limits.')?null:''):Number(el.value)):el.value;setPath(draft,key,value);if(changed){if(key==='cells.C110')draft.cells.C90=number(value)>0?Number(value):'';document.querySelectorAll('#dialogBody [data-key]').forEach(other=>{if(other!==el&&other.dataset.key===key)other.value=el.value});}}
+ function collectOne(el,changed=false){const key=el.dataset.key;if(!key||el.readOnly||el.disabled||el.dataset.derivedFeature&&!changed)return;if(changed)delete el.dataset.derivedFeature;const value=el.dataset.preciseValue!==undefined&&el.value===el.dataset.displayedValue?Number(el.dataset.preciseValue):el.type==='number'?(el.value===''?(key.startsWith('results.')||key.startsWith('limits.')?null:''):Number(el.value)):el.value;setPath(draft,key,value);if(changed){if(key==='cells.C110')draft.cells.C90=number(value)>0?Number(value):'';document.querySelectorAll('#dialogBody [data-key]').forEach(other=>{if(other!==el&&other.dataset.key===key)other.value=el.value});}}
  function collect(){document.querySelectorAll('#dialogBody [data-key]').forEach(el=>collectOne(el));syncGradeLimits();if(mode==='defaults')return;if(draft?.cells){draft.id=draft.cells.C5||draft.id;draft.date=solarDate(draft.cells.C6||'');draft.cells.C6=draft.date;draft.model=draft.cells.C15||'';const mass=runningMass(draft);draft.cells.C90=mass>0?mass:'';draft.cells.C111=massRatio(draft)}}
  function refreshCalculations(){
   syncGradeLimits();document.querySelectorAll('[data-calculated]').forEach(el=>{const key=el.dataset.calculated;if(key==='cells.C111')el.textContent=display(massRatio(draft));else if(/^cells\.gradeStage[12]_\d$/.test(key))el.textContent=display(getPath(draft,key));});
   document.querySelectorAll('[data-grade-reused]').forEach(el=>el.textContent=display(el.dataset.gradeReused==='cells.E103'?window.EmissionGrades.combined(draft):getPath(draft,el.dataset.gradeReused)));
-  document.querySelectorAll('[data-grade-summary]').forEach(el=>el.innerHTML=gradeSummary(Number(el.dataset.gradeSummary)));
-  document.querySelectorAll('[data-grade-feature-row]').forEach(row=>{const path=row.dataset.gradeFeatureRow,inferred=gradeFeatureValue(path);if(String(Boolean(inferred))!==row.dataset.inferred){const f=GROUPS.flatMap(([,fields])=>fields).find(f=>f[0]===path);row.outerHTML=field(f[1],path,f[2],f[3],14);}else if(inferred)row.querySelector('[data-calculated]').textContent=inferred;});
+  document.querySelectorAll('[data-grade-summary]').forEach(el=>{const summary=gradeSummary(Number(el.dataset.gradeSummary));el.innerHTML=summary;el.hidden=!summary;});
+  document.querySelectorAll('[data-grade-feature-row]').forEach(row=>{const path=row.dataset.gradeFeatureRow,inferred=gradeFeatureValue(path),control=row.querySelector('[data-key]');if(!control)return;if(inferred){control.value=inferred;control.dataset.derivedFeature='true';}else if(control.dataset.derivedFeature){delete control.dataset.derivedFeature;control.value=getPath(draft,path)??'';}row.dataset.inferred=String(Boolean(inferred));});
   document.querySelectorAll('[data-grade-commercial]').forEach(row=>row.hidden=draft.cells.C21==='M1');
   const status=$('gradeInputStatus');if(status){status.textContent=gradeInputError;status.hidden=!gradeInputError;}
  }
@@ -317,7 +317,7 @@
  $('dialogBody').addEventListener('focusout',event=>{const picker=event.target.closest('.vehicle-combobox');if(picker&&event.relatedTarget&&!picker.contains(event.relatedTarget))picker.open=false;});
  $('dialogBody').addEventListener('change',event=>{
   if(event.target.dataset.fixed){
-   const path=event.target.dataset.fixed,checked=event.target.checked;collect();if(checked)fixedFields.add(path);else fixedFields.delete(path);
+   const path=event.target.dataset.fixed,checked=event.target.checked;collect();const selectedControl=event.target.closest('tr').querySelector('[data-key]');if(checked&&selectedControl?.dataset.derivedFeature){setPath(draft,path,selectedControl.value);delete selectedControl.dataset.derivedFeature;}if(checked)fixedFields.add(path);else fixedFields.delete(path);
    const control=event.target.closest('tr').querySelector('[data-key]');document.querySelectorAll('[data-fixed]').forEach(toggle=>{if(toggle.dataset.fixed===path){toggle.checked=checked;toggle.closest('tr').classList.toggle('is-fixed',checked);toggle.closest('tr').querySelector('[data-key]').disabled=!checked;}});$('fixedCount').textContent=fixedFields.size+' fixed fields';refreshCalculations();if(checked)control.focus();return;
   }
   if(event.target.id==='vehiclePreset'){applyVehicle(event.target.value);return;}
