@@ -3,6 +3,8 @@
 const schema=window.EMISSION_SCHEMA;if(!schema)return;
 for(const [section,fields] of schema.groups){
  for(const f of fields){const k=f[0];
+ if(k==='cells.C6')f[1]='Date (Solar Hijri)';
+ if(k==='cells.C9'){f[2]='select';f[3]='Iran Standard & Quality Inspection Co. (ISQI)|AIRIC Emission Lab EURO V';}
  if(k==='cells.C26'){f[2]='select';f[3]='Gasoline|Plug-in Hybrid|Hybrid';}
  if(k==='cells.C31'){f[2]='select';f[3]='FWD|RWD|4WD|AWD';}
  if(k==='cells.C49'||k==='cells.C61'||k==='cells.C62'||k==='cells.C74'||k==='cells.C75'){f[1]=f[1].split(' (kPa)').join('').split(' (mbar)').join('')+' (mbar)';}

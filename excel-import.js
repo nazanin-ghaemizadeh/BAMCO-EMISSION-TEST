@@ -7,6 +7,7 @@ function parseWorksheet(ws){
  // Keep old workbooks readable without guessing how a combined Variant / Version should split.
  for(const fields of bySection.values())for(const [label,key] of [...fields]){
   if(label.startsWith(norm('Legacy (stage unspecified):')))fields.set(label.slice(norm('Legacy (stage unspecified):').length),key);
+  if(key==='cells.C6')fields.set(norm('Date'),key);
   if(key==='cells.C15')fields.set(norm('Model'),key);
   if(key==='cells.C16')fields.set(norm('Variant / Version'),key);
  }

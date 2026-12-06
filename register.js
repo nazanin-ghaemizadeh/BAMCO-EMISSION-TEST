@@ -99,7 +99,7 @@
    }else{const precise=/^cells\.gradeStage[12]_\d$/.test(path)&&number(value)!=null,shown=precise?String(Number(Number(value).toFixed(6))):value??'';cell='<input'+attrs+' type="'+type+'" '+(type==='number'?'step="any" ':'')+(precise?'data-precise-value="'+esc(value)+'" data-displayed-value="'+shown+'" ':'')+'value="'+esc(shown)+'">';}
   }
   const fixed=mode==='defaults'&&configurable(path)?'<label class="fixed-toggle"><input type="checkbox" data-fixed="'+esc(path)+'" '+(fixedFields.has(path)?'checked ':'')+'aria-label="Use '+esc(label)+' as a default"><span>Fixed</span></label>':'';
-  return '<tr'+(/^cells\.grade(?:Automatic|AWD)$/.test(path)?' data-grade-feature-row="'+path+'" data-inferred="'+Boolean(inferred)+'"':'')+(path==='cells.gradeTable2Rule'?' data-grade-commercial'+(draft.cells.C21==='M1'?' hidden':''):'')+(mode==='defaults'?' class="default-field'+(fixedFields.has(path)?' is-fixed':'')+'"':'')+'><th scope="row">'+(editable&&type!=='computed'&&!(mode==='defaults'&&!configurable(path))?'<label for="'+id+'">'+esc(label)+'</label>':esc(label))+fixed+'</th><td>'+cell+'</td></tr>';
+  return '<tr data-field="'+esc(path)+'"'+(/^cells\.grade(?:Automatic|AWD)$/.test(path)?' data-grade-feature-row="'+path+'" data-inferred="'+Boolean(inferred)+'"':'')+(path==='cells.gradeTable2Rule'?' data-grade-commercial'+(draft.cells.C21==='M1'?' hidden':''):'')+(mode==='defaults'?' class="default-field'+(fixedFields.has(path)?' is-fixed':'')+'"':'')+'><th scope="row">'+(editable&&type!=='computed'&&!(mode==='defaults'&&!configurable(path))?'<label for="'+id+'">'+esc(label)+'</label>':esc(label))+fixed+'</th><td>'+cell+'</td></tr>';
  }
  function laboratoryOptions(value){
   const current=window.EmissionVehicleDefaults.laboratory(value),options=references().laboratories;
@@ -206,7 +206,10 @@
  function loadDefaults(model){
   const key=window.EmissionVehicleDefaults.key(model),saved=vehicleDefaults.find(item=>item.id===key);
   gradeInputSignature=null;draft=normalize({id:'',model:saved?.model||model.trim(),cells:{...(saved?.cells||{}),C15:saved?.model||model.trim()}});
-  fixedFields=new Set(Object.keys(saved?.cells||{}).map(cell=>'cells.'+cell).filter(configurable));defaultsRevision=saved?.revision??null;
+  const source=!saved&&['a5pro','pickup rely'].includes(key)?vehicleDefaults.find(item=>window.EmissionVehicleDefaults.key(item.model)==='bac x3 pro'):null;
+  fixedFields=new Set(Object.keys((saved||source)?.cells||{}).map(cell=>'cells.'+cell).filter(configurable));
+  if(source)for(const path of fixedFields)setPath(draft,path,'');
+  defaultsRevision=saved?.revision??null;
   defaultsBaseline=defaultsSnapshot();renderDialog();collect();defaultsBaseline=defaultsSnapshot();$('dialogBody').scrollTop=0;$('defaultsVehicleTrigger').focus();
  }
  function openDefaults(){
