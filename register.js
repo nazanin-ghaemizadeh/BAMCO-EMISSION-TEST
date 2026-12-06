@@ -12,7 +12,9 @@
  };
  const central=window.BamcoCentral;let connected=false,revisions={};
  let rows=[],draft=null,original=null,cleanDraft=null,mode='open',pendingFiles=[],inputIndex=0,storageError='',saving=false,lastTrigger=null,autoFilled={};
- const references=()=>window.EmissionVehicleDefaults.build(rows);
+ let vehicleDefaults=[],defaultsReady=false,fixedFields=new Set(),defaultsBaseline='',defaultsRevision=null,pendingVehicle=null,currentPage=1,pageSize='auto',autoPageSize=5;
+ const references=()=>window.EmissionVehicleDefaults.build(rows,vehicleDefaults);
+ const configurable=path=>window.EmissionVehicleDefaults.configurable(path);
  function normalize(r){r.cells??={};r.id=r.cells.C5||r.id;r.date=solarDate(r.cells.C6||r.date);if(r.cells.C6)r.cells.C6=r.date;r.model=r.cells.C15||r.model;r.results??={};r.attachments??=[];r.history??=[];r.phaseData??={};r.limits??={};r.resultUnits??={};r.limitsUnits??={};return r}
  function combinedCO2(r){const direct=number(r?.results?.CO2?.combined),worksheet=number(r?.cells?.E103);return direct??worksheet??null}
  function runningMass(r){const current=number(r?.cells?.C110),legacy=number(r?.cells?.C90),co2=combinedCO2(r);if(legacy>0&&current>0&&co2!=null&&Math.abs(current-co2)<0.01)return legacy;return current>0?current:legacy>0?legacy:null}
@@ -27,7 +29,12 @@
   }catch(e){storageError='Saved tests could not be read. The original data has been kept unchanged. '+e.message;return null}
  }
  function persist(data){/* Legacy device data remains untouched; confirmed records live in the database. */}
- async function refreshCentral(){const records=await central.all('emission_tests');revisions=Object.fromEntries(records.map(r=>[r.id,r.revision]));rows=records.map(r=>normalize({...r.data,updatedAt:r.updated_at||r.data.updatedAt}));connected=true;storageError='';render();refreshReferenceOptions();$('pageNotice').textContent='';}
+ async function refreshCentral(){
+  const [records,presets]=await Promise.all([central.all('emission_tests'),central.all('emission_vehicle_defaults').then(data=>({data}),error=>({error}))]);
+  revisions=Object.fromEntries(records.map(r=>[r.id,r.revision]));rows=records.map(r=>normalize({...r.data,updatedAt:r.updated_at||r.data.updatedAt}));connected=true;storageError='';
+  defaultsReady=!presets.error;if(defaultsReady)vehicleDefaults=presets.data.filter(item=>item.model&&item.cells);
+  render();refreshReferenceOptions();$('pageNotice').textContent=presets.error?'Vehicle defaults could not be loaded. Reopen from Task Management before creating a test.':'';
+ }
  async function saveCentral(record,isNew){if(!connected||!central.ready())throw Error('Central connection is unavailable. Reopen from Task Management.');const payload={data:record,updated_by:central.user().id};if(isNew){payload.id=record.id;payload.created_by=central.user().id;}const path='emission_tests'+(isNew?'':'?id=eq.'+encodeURIComponent(record.id)+'&revision=eq.'+revisions[record.id]);const result=await central.request(path,{method:isNew?'POST':'PATCH',body:payload,prefer:'return=representation'});if(!result?.length)throw Error('This test changed on another device or access was removed. Reopen the latest record.');revisions[record.id]=result[0].revision;}
 
  function stable(value){if(value===null||typeof value!=='object')return JSON.stringify(value);if(Array.isArray(value))return '['+value.map(stable).join(',')+']';return '{'+Object.keys(value).sort().map(k=>JSON.stringify(k)+':'+stable(value[k])).join(',')+'}'}
@@ -49,13 +56,19 @@
   const ordered=rows.map(record=>({record,dateKey:dateSortKey(record.date)}));
   ordered.sort((a,b)=>b.dateKey-a.dateKey||String(b.record.id).localeCompare(String(a.record.id),'en'));
   const datedCount=ordered.filter(entry=>entry.dateKey>0).length;
-  $('testRows').innerHTML=ordered.length?ordered.map(({record:r},index)=>{
+  const size=rowsPerPage(),pages=Math.max(1,Math.ceil(ordered.length/size));currentPage=Math.max(1,Math.min(currentPage,pages));const start=(currentPage-1)*size;
+  $('testRows').innerHTML=ordered.length?ordered.slice(start,start+size).map(({record:r},offset)=>{
+   const index=start+offset;
    // Dated tests are displayed newest first. Undated tests follow all dated numbers.
    const rowNumber=index<datedCount?datedCount-index:index+1;
    return '<tr><td>'+rowNumber+'</td><td class="test-id">'+esc(r.id)+'</td><td>'+esc(display(r.date))+'</td><td>'+esc(display(r.model))+'</td><td class="vin-cell">'+esc(String(r.cells?.C17??r.vin??'').trim()||'—')+'</td><td>'+statusHTML(r)+'</td><td><div class="row-actions"><button class="row-action open" data-action="open" data-id="'+esc(r.id)+'">Open</button><button class="row-action" data-action="edit" data-id="'+esc(r.id)+'">Edit</button><button class="row-action excel" data-action="excel" data-id="'+esc(r.id)+'">Excel</button><button class="row-action delete" data-action="delete" data-id="'+esc(r.id)+'">Delete</button></div></td></tr>';
   }).join(''):(connected?'<tr><td colspan="7" class="empty-table">No tests recorded. Select Create Test to add a test.</td></tr>':'<tr><td colspan="7" class="empty-table">Connecting to the central database… Records are not available until the connection is confirmed.</td></tr>');
   $('createTest').disabled=false;if(storageError)$('pageNotice').textContent=storageError;
+  document.querySelectorAll('#testRows tr').forEach(tr=>{if(tr.cells.length===7)['No.','Test ID','Date','Vehicle','Chassis No. (VIN)','Status','Action'].forEach((label,index)=>tr.cells[index].dataset.label=label)});
+  $('pageSummary').textContent=ordered.length?'Showing '+(start+1)+'–'+Math.min(start+size,ordered.length)+' of '+ordered.length+' tests':'0 tests';
+  $('pageIndicator').textContent='Page '+currentPage+' of '+pages;$('previousPage').disabled=currentPage===1;$('nextPage').disabled=currentPage===pages;
  }
+ function rowsPerPage(){if(pageSize!=='auto')return Number(pageSize);if($('registerPanel').hidden)return autoPageSize;const top=$('registerPanel').getBoundingClientRect().top;return autoPageSize=Math.max(1,Math.min(12,Math.floor((window.innerHeight-top-142)/(window.innerWidth<=760?335:76))))}
  function latinDigits(value){return String(value??'').replace(/[۰-۹]/g,c=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(c))).replace(/[٠-٩]/g,c=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(c)))}
  function solarDate(value){const text=latinDigits(value).trim(),match=text.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);if(!match)return text;if(Number(match[1])<1700)return match[1]+'/'+match[2].padStart(2,'0')+'/'+match[3].padStart(2,'0');const date=new Date(Date.UTC(+match[1],+match[2]-1,+match[3],12));const parts=new Intl.DateTimeFormat('en-US-u-ca-persian',{timeZone:'Asia/Tehran',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(date);return ['year','month','day'].map(type=>parts.find(p=>p.type===type).value).join('/');}
  function dateSortKey(value){const m=solarDate(value).match(/^(\d{4})\/(\d{2})\/(\d{2})$/);return m?Number(m.slice(1).join('')):0}
@@ -67,12 +80,13 @@
  function field(label,path,type='text',options='',section=-1,valueOverride){
   if(path==='cells.C6'){type='text';label='Date (Solar Hijri)';}
   if(path==='cells.C9'){type='select';options=references().laboratories;}
-  const value=path==='cells.C111'?massRatio(draft):valueOverride!==undefined?valueOverride:getPath(draft,path),editable=mode==='edit'||mode==='create',id='record-field-'+(++inputIndex);
+  const value=path==='cells.C111'?massRatio(draft):valueOverride!==undefined?valueOverride:getPath(draft,path),editable=['edit','create','defaults'].includes(mode),id='record-field-'+(++inputIndex);
   let cell;
-  if(!editable||type==='computed')cell='<span class="field-value" '+(type==='computed'?'data-calculated="'+esc(path)+'"':'')+'>'+esc(display(value))+'</span>';
+  if(mode==='defaults'&&!configurable(path))cell='<span class="field-hint">'+(path==='cells.C15'?esc(draft.model):type==='computed'?'Calculated in each test':'Generated for each new test')+'</span>';
+  else if(!editable||type==='computed')cell='<span class="field-value" '+(type==='computed'?'data-calculated="'+esc(path)+'"':'')+'>'+esc(display(value))+'</span>';
   else{
    const readOnly=path==='cells.C5'&&mode!=='create';
-   const attrs=(path==='cells.C6'?' placeholder="1405/08/09" inputmode="numeric" pattern="[0-9۰-۹٠-٩]{4}/[0-9۰-۹٠-٩]{2}/[0-9۰-۹٠-٩]{2}" ':'')+' id="'+id+'" data-key="'+esc(path)+'" data-section="'+section+'" '+(readOnly?'readonly ':'')+(path==='cells.C5'?'required maxlength="128" ':'')+(path==='cyclePhaseCount'?'min="1" max="8" ':'');
+   const attrs=(mode==='defaults'&&!fixedFields.has(path)?' disabled ':'')+(path==='cells.C6'?' placeholder="1405/08/09" inputmode="numeric" pattern="[0-9۰-۹٠-٩]{4}/[0-9۰-۹٠-٩]{2}/[0-9۰-۹٠-٩]{2}" ':'')+' id="'+id+'" data-key="'+esc(path)+'" data-section="'+section+'" '+(readOnly?'readonly ':'')+(path==='cells.C5'?'required maxlength="128" ':'')+(path==='cyclePhaseCount'?'min="1" max="8" ':'');
    if(path==='cells.C9'){
     cell='<select'+attrs+'>'+laboratoryOptions(value)+'</select>';
    }else if(type==='select'){
@@ -82,7 +96,8 @@
     cell='<textarea'+attrs+' rows="2">'+esc(value??'')+'</textarea>';
    }else cell='<input'+attrs+' type="'+type+'" '+(type==='number'?'step="any" ':'')+'value="'+esc(value??'')+'">';
   }
-  return '<tr><th scope="row">'+(editable&&type!=='computed'?'<label for="'+id+'">'+esc(label)+'</label>':esc(label))+'</th><td>'+cell+'</td></tr>';
+  const fixed=mode==='defaults'&&configurable(path)?'<label class="fixed-toggle"><input type="checkbox" data-fixed="'+esc(path)+'" '+(fixedFields.has(path)?'checked ':'')+'aria-label="Use '+esc(label)+' as a default"><span>Fixed</span></label>':'';
+  return '<tr'+(mode==='defaults'?' class="default-field'+(fixedFields.has(path)?' is-fixed':'')+'"':'')+'><th scope="row">'+(editable&&type!=='computed'&&!(mode==='defaults'&&!configurable(path))?'<label for="'+id+'">'+esc(label)+'</label>':esc(label))+fixed+'</th><td>'+cell+'</td></tr>';
  }
  function laboratoryOptions(value){
   const current=window.EmissionVehicleDefaults.laboratory(value),options=references().laboratories;
@@ -104,20 +119,21 @@
  }
  function renderDialog(){
   inputIndex=0;
-  $('dialogMode').textContent=mode==='create'?'CREATE TEST':mode==='delete'?'DELETE TEST':mode==='edit'?'EDIT TEST':'TEST DETAILS';
-  $('dialogTitle').textContent=mode==='create'?'New emission test':draft.id;
-  $('dialogBody').innerHTML=vehiclePicker()+GROUPS.map(([name,fields],section)=>'<section class="record-section" data-record-section="'+section+'"><h3>'+String(section+1).padStart(2,'0')+' · '+esc(name)+'</h3><table class="field-table"><colgroup><col class="field-label-col"><col class="field-value-col"></colgroup><tbody>'+fields.map(([key,label,type,opts])=>field(label,key,type||'text',opts||'',section)).join('')+'</tbody></table></section>').join('');
-  $('saveRecord').hidden=!['edit','create'].includes(mode);$('editRecord').hidden=mode!=='open';$('confirmDelete').hidden=mode!=='delete';$('cancelDialog').textContent=['edit','create'].includes(mode)?'Cancel':'Close';
+  $('dialogMode').textContent=mode==='defaults'?'VEHICLE DEFAULTS':mode==='create'?'CREATE TEST':mode==='delete'?'DELETE TEST':mode==='edit'?'EDIT TEST':'TEST DETAILS';
+  $('dialogTitle').textContent=mode==='defaults'?(draft.model||'Define fixed fields'):mode==='create'?'New emission test':draft.id;
+  $('dialogBody').innerHTML=vehiclePicker()+(mode==='defaults'&&!draft.model?'':GROUPS.map(([name,fields],section)=>'<section class="record-section" data-record-section="'+section+'"><h3>'+String(section+1).padStart(2,'0')+' · '+esc(name)+'</h3><table class="field-table"><colgroup><col class="field-label-col"><col class="field-value-col"></colgroup><tbody>'+fields.map(([key,label,type,opts])=>field(label,key,type||'text',opts||'',section)).join('')+'</tbody></table></section>').join(''));
+  $('saveRecord').hidden=!['edit','create','defaults'].includes(mode);$('saveRecord').textContent=mode==='defaults'?'Save Defaults':'Save Test';$('saveRecord').disabled=mode==='defaults'&&!draft.model;$('editRecord').hidden=mode!=='open';$('confirmDelete').hidden=mode!=='delete';$('cancelDialog').textContent=['edit','create','defaults'].includes(mode)?'Cancel':'Close';
   $('dialogNotice').className='';
-  $('dialogNotice').textContent=mode==='delete'?'Delete this test and remove it from the register?':mode==='create'?'':mode==='edit'?'Changes are applied when you select Save Test.':'';
+  $('dialogNotice').textContent=mode==='defaults'?'Only checked fields are saved as defaults.':mode==='delete'?'Delete this test and remove it from the register?':mode==='create'?'':mode==='edit'?'Changes are applied when you select Save Test.':'';
  }
  function vehiclePicker(){
-  if(!['create','edit'].includes(mode))return '';
+  if(!['create','edit','defaults'].includes(mode))return '';
   const models=references().models,current=String(draft.cells?.C15||draft.model||'').trim();if(current&&!models.includes(current))models.unshift(current);
+  if(mode==='defaults')return '<section class="vehicle-preset defaults-preset"><label for="defaultsVehicle">Vehicle type</label><input id="defaultsVehicle" list="defaultsVehicleOptions" value="'+esc(current)+'" maxlength="120" placeholder="Choose a vehicle or enter a new model"><datalist id="defaultsVehicleOptions">'+models.map(model=>'<option value="'+esc(model)+'"></option>').join('')+'</datalist><p class="preset-help">Select <strong>Fixed</strong> beside each field to reuse its value in new tests. Every copied value remains editable. Unchecked fields will be blank.</p><div class="defaults-summary"><span id="fixedCount">'+fixedFields.size+' fixed fields</span><button type="button" class="btn" id="clearFixedFields" '+(!current?'disabled':'')+'>Clear selection</button></div></section>';
   return '<section class="vehicle-preset"><label for="vehiclePreset">Vehicle type</label><select id="vehiclePreset"><option value="">Select a vehicle…</option>'+models.map(model=>'<option value="'+esc(model)+'" '+(model===current?'selected':'')+'>'+esc(model)+'</option>').join('')+'</select><details id="vehiclePresetSources" class="preset-sources" hidden><summary>View copied fields</summary><div></div></details></section>';
  }
  function refreshReferenceOptions(){
-  if(!draft)return;const catalog=references();
+  if(!draft||mode==='defaults')return;const catalog=references();
   for(const [select,values,placeholder] of [[$('vehiclePreset'),catalog.models,'Select a vehicle…']]){
    if(!select)continue;const current=select.value;if(current&&!values.includes(current))values.unshift(current);
    select.replaceChildren(new Option(placeholder,''),...values.map(value=>new Option(value,value)));select.value=current;
@@ -125,8 +141,8 @@
   const lab=document.querySelector('#dialogBody select[data-key="cells.C9"]');if(lab)lab.innerHTML=laboratoryOptions(lab.value);
  }
  function applyVehicle(selected){
-  if(!selected||!draft)return;collect();
-  const preset=references().defaults(selected);draft.cells.C15=preset.model;draft.model=preset.model;
+  if(!draft)return;collect();
+  const preset=selected?references().defaults(selected):{model:'',cells:{}};draft.cells.C15=preset.model;draft.model=preset.model;
   for(const [key,value] of Object.entries(autoFilled)){if(String(draft.cells[key]??'')===String(value)){draft.cells[key]='';if(key==='C110')draft.cells.C90='';}}
   autoFilled={};const copied=[];
   for(const [key,value] of Object.entries(preset.cells)){if(String(draft.cells[key]??'').trim()===''){draft.cells[key]=clone(value);autoFilled[key]=clone(value);copied.push(key);}}
@@ -135,6 +151,32 @@
   const sources=$('vehiclePresetSources'),labels=Object.fromEntries(GROUPS.flatMap(([,fields])=>fields.map(([path,label])=>[path,label])));sources.hidden=!copied.length;
   sources.querySelector('div').innerHTML='<table><thead><tr><th>Field</th><th>Copied value</th></tr></thead><tbody>'+copied.map(key=>'<tr><td>'+esc(labels['cells.'+key]||key)+'</td><td>'+esc(preset.cells[key])+'</td></tr>').join('')+'</tbody></table>';
  }
+ function defaultsSnapshot(){return stable({model:draft?.model||'',cells:Object.fromEntries([...fixedFields].filter(configurable).map(path=>[path.slice(6),getPath(draft,path)??'']))})}
+ function loadDefaults(model){
+  const key=window.EmissionVehicleDefaults.key(model),saved=vehicleDefaults.find(item=>item.id===key);
+  draft=normalize({id:'',model:saved?.model||model.trim(),cells:{...(saved?.cells||{}),C15:saved?.model||model.trim()}});
+  fixedFields=new Set(Object.keys(saved?.cells||{}).map(cell=>'cells.'+cell).filter(configurable));defaultsRevision=saved?.revision??null;
+  defaultsBaseline=defaultsSnapshot();renderDialog();$('dialogBody').scrollTop=0;$('defaultsVehicle').focus();
+ }
+ function openDefaults(){
+  if(!connected||!defaultsReady){$('pageNotice').textContent='Vehicle defaults are not available. Reopen this page from Task Management.';central.ask();return;}
+  mode='defaults';original=null;cleanDraft=null;pendingFiles=[];pendingVehicle=null;lastTrigger=$('vehicleDefaults');loadDefaults('');$('testDialog').showModal();document.body.classList.add('dialog-open');$('defaultsVehicle').focus();
+ }
+ async function saveDefaults(){
+  collect();if(!draft.model)return notice('Choose a vehicle first.',true);
+  const id=window.EmissionVehicleDefaults.key(draft.model),cells=JSON.parse(defaultsSnapshot()).cells;
+  const blank=Object.keys(cells).find(key=>String(cells[key]).trim()==='');
+  if(blank)return notice('Enter a value for every checked field, or clear its Fixed checkbox.',true);
+  const payload={id,model:draft.model,cells,updated_by:central.user().id};if(defaultsRevision===null)payload.created_by=central.user().id;
+  saving=true;$('saveRecord').disabled=true;
+  try{
+   const path='emission_vehicle_defaults'+(defaultsRevision===null?'':'?id=eq.'+encodeURIComponent(id)+'&revision=eq.'+defaultsRevision);
+   const saved=await central.request(path,{method:defaultsRevision===null?'POST':'PATCH',body:payload,prefer:'return=representation'});
+   if(!saved?.length)throw Error('These defaults changed on another device. Close and reopen the latest defaults before saving.');
+   vehicleDefaults=vehicleDefaults.filter(item=>item.id!==id).concat(saved[0]);
+   $('pageNotice').textContent='Defaults saved for '+draft.model+'. They will be used in new tests.';saving=false;finishClose();
+  }catch(error){notice('Could not save defaults: '+error.message,true)}finally{saving=false;$('saveRecord').disabled=false;}
+ }
  function focusFormStart(){
   const body=$('dialogBody');
   body.scrollTop=0;
@@ -142,13 +184,13 @@
   (first||body).focus();
   if(first?.type==='text')first.setSelectionRange(first.value.length,first.value.length);
  }
- function open(modeName,id,trigger){if(!connected&&modeName!=='create')return; const selected=id?rows.find(r=>r.id===id):null;if(id&&!selected)return;mode=modeName;original=selected?clone(selected):null;draft=selected?clone(selected):newTest();autoFilled={};if(draft?.cells){const mass=runningMass(draft);if(mass>0)draft.cells.C110=mass;}pendingFiles=[];lastTrigger=trigger||document.activeElement;renderDialog();if(['edit','create'].includes(mode)){collect();cleanDraft=clone(draft)}else cleanDraft=null;$('testDialog').showModal();document.body.classList.add('dialog-open');focusFormStart();}
- function collectOne(el){const key=el.dataset.key;if(!key||el.readOnly)return;const value=el.type==='number'?(el.value===''?(key.startsWith('results.')||key.startsWith('limits.')?null:''):Number(el.value)):el.value;setPath(draft,key,value)}
- function collect(){document.querySelectorAll('#dialogBody [data-key]').forEach(collectOne);if(draft?.cells){draft.id=draft.cells.C5||draft.id;draft.date=solarDate(draft.cells.C6||'');draft.cells.C6=draft.date;draft.model=draft.cells.C15||'';const mass=runningMass(draft);draft.cells.C90=mass>0?mass:'';draft.cells.C111=massRatio(draft)}}
+ function open(modeName,id,trigger){if(!connected&&modeName!=='create')return;if(modeName==='create'&&connected&&!defaultsReady){$('pageNotice').textContent='Vehicle defaults could not be loaded. Please reconnect before creating a test.';return;} const selected=id?rows.find(r=>r.id===id):null;if(id&&!selected)return;mode=modeName;original=selected?clone(selected):null;draft=selected?clone(selected):newTest();autoFilled={};pendingVehicle=null;if(draft?.cells){const mass=runningMass(draft);if(mass>0)draft.cells.C110=mass;}pendingFiles=[];lastTrigger=trigger||document.activeElement;renderDialog();if(['edit','create'].includes(mode)){collect();cleanDraft=clone(draft)}else cleanDraft=null;$('testDialog').showModal();document.body.classList.add('dialog-open');focusFormStart();}
+ function collectOne(el){const key=el.dataset.key;if(!key||el.readOnly||el.disabled)return;const value=el.type==='number'?(el.value===''?(key.startsWith('results.')||key.startsWith('limits.')?null:''):Number(el.value)):el.value;setPath(draft,key,value)}
+ function collect(){document.querySelectorAll('#dialogBody [data-key]').forEach(collectOne);if(mode==='defaults')return;if(draft?.cells){draft.id=draft.cells.C5||draft.id;draft.date=solarDate(draft.cells.C6||'');draft.cells.C6=draft.date;draft.model=draft.cells.C15||'';const mass=runningMass(draft);draft.cells.C90=mass>0?mass:'';draft.cells.C111=massRatio(draft)}}
  function refreshCalculations(){document.querySelectorAll('[data-calculated]').forEach(el=>{const [kind,p]=el.dataset.calculated.split('.');el.textContent=display(el.dataset.calculated==='cells.C111'?massRatio(draft):kind==='raw'?draft.results?.[p]?.combined:corrected(draft,p));})}
- function dirty(){if(!draft||!['edit','create'].includes(mode))return false;collect();return pendingFiles.length>0||stable(draft)!==stable(cleanDraft)}
+ function dirty(){if(!draft||!['edit','create','defaults'].includes(mode))return false;collect();if(mode==='defaults')return defaultsSnapshot()!==defaultsBaseline;return pendingFiles.length>0||stable(draft)!==stable(cleanDraft)}
  function close(){if(saving)return;if(dirty()){$('discardDialog').showModal();return}finishClose()}
- function finishClose(){$('discardDialog').close();$('testDialog').close();document.body.classList.remove('dialog-open');draft=null;original=null;cleanDraft=null;pendingFiles=[];lastTrigger?.focus?.()}
+ function finishClose(){$('discardDialog').close();$('testDialog').close();document.body.classList.remove('dialog-open');draft=null;original=null;cleanDraft=null;pendingFiles=[];pendingVehicle=null;lastTrigger?.focus?.()}
  function notice(message,error=false){$('dialogNotice').textContent=message;$('dialogNotice').className=error?'error':''}
  function changes(before,after){
   const diff=[];const walk=(a,b,prefix)=>{for(const key of new Set([...Object.keys(a||{}),...Object.keys(b||{})])){if(['history','updatedAt'].includes(key)&&!prefix)continue;const path=prefix?prefix+'.'+key:key,av=a?.[key],bv=b?.[key];if(stable(av)===stable(bv))continue;if(av&&bv&&typeof av==='object'&&typeof bv==='object'&&!Array.isArray(av)&&!Array.isArray(bv))walk(av,bv,path);else diff.push({key:path,before:clone(av??null),after:clone(bv??null)})}};walk(before||{},after||{},'');return diff;
@@ -162,7 +204,7 @@
   catch(e){notice(e.message,true)}
  }
  async function save(event){
-  event.preventDefault();if(saving||!draft)return;if(!connected||!central.ready()){central.ask();notice('Restoring your Task Management session. Please save again after reconnecting.',true);return;}collect();const id=String(draft.cells?.C5||draft.id||'').trim();if(!id||id.length>128||id.includes('/'))return notice('Enter a unique test ID of up to 128 characters, without a slash.',true);
+  event.preventDefault();if(saving||!draft)return;if(!connected||!central.ready()){central.ask();notice('Restoring your Task Management session. Please save again after reconnecting.',true);return;}if(mode==='defaults')return saveDefaults();collect();const id=String(draft.cells?.C5||draft.id||'').trim();if(!id||id.length>128||id.includes('/'))return notice('Enter a unique test ID of up to 128 characters, without a slash.',true);
   
   draft.id=id;draft.cells??={};draft.cells.C5=id;draft.date=solarDate(draft.cells.C6||'');draft.cells.C6=draft.date;draft.model=draft.cells.C15||'';let latest=getSaved();if(!latest)return notice(storageError,true);
   const saved=latest.find(r=>r.id===id);
@@ -189,24 +231,39 @@
  }
 
  $('createTest').onclick=()=>open('create',null,$('createTest'));
+ $('vehicleDefaults').onclick=openDefaults;
+ $('previousPage').onclick=()=>{currentPage--;render()};$('nextPage').onclick=()=>{currentPage++;render()};
+ $('pageSize').onchange=event=>{pageSize=event.target.value;currentPage=1;render()};
+ $('registerTab').addEventListener('click',()=>setTimeout(render,0));window.addEventListener('load',()=>render());
+ let resizeTimer;window.addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{if(pageSize==='auto')render()},100)});
  $('testRows').onclick=event=>{const action=event.target.closest('[data-action]');if(action){if(action.dataset.action==='excel'){window.BAMCOExcel?.exportOne(action.dataset.id);return}open(action.dataset.action,action.dataset.id,action)}};
  $('closeDialog').onclick=close;$('cancelDialog').onclick=close;
  $('testDialog').addEventListener('cancel',event=>{event.preventDefault();close()});
- $('keepEditing').onclick=()=>$('discardDialog').close();$('discardChanges').onclick=finishClose;
+ $('keepEditing').onclick=()=>{pendingVehicle=null;$('discardDialog').close()};$('discardChanges').onclick=()=>{if(pendingVehicle!==null){const next=pendingVehicle;pendingVehicle=null;$('discardDialog').close();loadDefaults(next)}else finishClose()};
+ $('discardDialog').addEventListener('cancel',()=>{pendingVehicle=null});
  $('editRecord').onclick=()=>{mode='edit';renderDialog();collect();cleanDraft=clone(draft);focusFormStart()};
  $('testForm').onsubmit=save;$('confirmDelete').onclick=remove;
  $('dialogBody').addEventListener('input',event=>{if(event.target.dataset.key){collectOne(event.target);refreshCalculations()}});
  $('dialogBody').addEventListener('change',event=>{
+  if(event.target.id==='defaultsVehicle'){
+   const next=event.target.value.trim();if(next===draft.model)return;
+   if(dirty()){pendingVehicle=next;event.target.value=draft.model;$('discardDialog').showModal()}else loadDefaults(next);return;
+  }
+  if(event.target.dataset.fixed){
+   const path=event.target.dataset.fixed,checked=event.target.checked;collect();if(checked)fixedFields.add(path);else fixedFields.delete(path);
+   const row=event.target.closest('tr'),control=row.querySelector('[data-key]');control.disabled=!checked;row.classList.toggle('is-fixed',checked);$('fixedCount').textContent=fixedFields.size+' fixed fields';if(checked)control.focus();return;
+  }
   if(event.target.id==='vehiclePreset'){applyVehicle(event.target.value);return;}
+  if(event.target.dataset.key==='cells.C15'&&mode==='create'){applyVehicle(event.target.value);const picker=$('vehiclePreset');if(picker){if(![...picker.options].some(o=>o.value===draft.model))picker.add(new Option(draft.model,draft.model));picker.value=draft.model}return;}
   const input=event.target;if(input.dataset.key){collectOne(input);if(input.dataset.key==='cyclePhaseCount'||input.dataset.key==='cycle'){collect();const top=$('dialogBody').scrollTop;renderDialog();$('dialogBody').scrollTop=top}else refreshCalculations()}
   if(input.id==='recordAttachments'){const files=[...input.files];if(files.some(file=>file.size>52428800)){notice('Each attachment must be no larger than 50 MB.',true);input.value='';return}collect();pendingFiles.push(...files.map(file=>({id:uuid(),file})));const top=$('dialogBody').scrollTop;renderDialog();$('dialogBody').scrollTop=top}
  });
- $('dialogBody').addEventListener('click',event=>{const button=event.target.closest('[data-download]');if(button)downloadFile(button.dataset.download)});
+ $('dialogBody').addEventListener('click',event=>{if(event.target.closest('#clearFixedFields')){collect();fixedFields.clear();const top=$('dialogBody').scrollTop;renderDialog();$('dialogBody').scrollTop=top;return;}const button=event.target.closest('[data-download]');if(button)downloadFile(button.dataset.download)});
  window.addEventListener('storage',event=>{if(!connected&&event.key===KEY){const latest=getSaved();if(latest){rows=latest;render();if(draft&&original&&stable(rows.find(r=>r.id===original.id))!==stable(original))notice('This test changed in another window. Review the latest saved record before saving.',true)}}});
  window.addEventListener('beforeunload',event=>{if(dirty()){event.preventDefault();event.returnValue=''}});
  window.addEventListener('bamco:central-ready',()=>refreshCentral().catch(error=>{connected=false;storageError=error.message;render()}));
  window.addEventListener('bamco:central-reconnecting',event=>{connected=false;storageError=event.detail.message;render();if(draft)notice('Reconnecting to Task Management. Your unsaved form is kept here.');});
- window.addEventListener('bamco:central-locked',event=>{connected=false;rows=[];storageError=event.detail.message;render();if(draft)finishClose();});
+ window.addEventListener('bamco:central-locked',event=>{connected=false;rows=[];vehicleDefaults=[];defaultsReady=false;storageError=event.detail.message;render();if(draft)finishClose();});
  $('pageNotice').textContent='';
  render();if(central.ready())refreshCentral().catch(error=>{storageError=error.message;render()});
  setInterval(()=>{if(connected&&!draft&&!saving&&document.visibilityState==='visible')refreshCentral().catch(error=>{$('pageNotice').textContent='Refresh failed: '+error.message})},30000);

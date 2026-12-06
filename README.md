@@ -33,3 +33,26 @@ Verified creation, save, reopen/edit, both Pass/Fail faces, delete review and
 deletion of a temporary QA record. Verified identical label/value column widths
 in all 18 sections on desktop and mobile. The mobile page fits its viewport;
 the seven-column register scrolls within its own container.
+
+
+## Vehicle defaults and register pages
+
+The register is paginated. Fit screen adjusts the number of visible rows to the
+viewport; users may also select 5, 10 or 20 rows per page. All records remain
+available to the dashboard and Excel tools.
+
+Vehicle Defaults opens the full record form with opt-in Fixed checkboxes.
+Selected values are stored per model in the shared `emission_vehicle_defaults`
+table and copied into new tests when a vehicle is selected. They stay editable.
+Test ID, date and computed fields are generated per test. An explicitly saved
+profile, including an empty one, replaces historical suggestions for that model.
+Existing test records and imported records are not rewritten.
+
+Apply `schema/vehicle-defaults.sql` before deploying this version to another
+workspace. It uses the existing emissionTests view/edit permissions and optimistic
+revision checks. Failed or stale saves retain the form without a local fallback.
+
+The regression suite covers independent model defaults, editable overrides,
+unchecked fields, clearing a profile, unsaved switching, save failures, revision
+conflicts, pagination and existing session behavior. Run `node --test tests/*.cjs`
+with jsdom available in the Node module path.

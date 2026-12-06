@@ -2,7 +2,7 @@
 (function(){
  'use strict';
  const text=value=>String(value??'').replace(/\\[tnr]/g,' ').trim();
- const key=value=>text(value).normalize('NFKC').replace(/[\s\u200c_-]+/g,' ').toLocaleLowerCase('en-US');
+ const key=value=>text(value).normalize('NFKC').replace(/[\s\u200c_-]+/g,' ').trim().toLocaleLowerCase('en-US');
  const present=value=>text(value)!==''&&!/^(?:[-–—]+|n\/?a|null|undefined)$/i.test(text(value));
  // Vehicle specifications and reusable test settings, never identity or measured results.
  const fields=['C14','C16','C18','C21','C24','C25','C26','C27','C28','C29','C30','C31','C33','C35','C36','C37','C65','C66','C67','C82','C85','C89','C92','C110','C123','C124','C125','C126','C134','C135'];
@@ -30,9 +30,12 @@
   const match=value.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
   return match?Number(match[1]+match[2].padStart(2,'0')+match[3].padStart(2,'0')):0;
  }
- function build(records){
-  const rows=records.filter(row=>!row.demo).slice().sort((a,b)=>dateRank(b)-dateRank(a)||text(b.updatedAt||b.updated_at).localeCompare(text(a.updatedAt||a.updated_at))),models=unique(rows.map(model));
+ function configurable(path){return !["cells.C5","cells.C6","cells.C15"].includes(path)&&window.EMISSION_SCHEMA.groups.some(([,items])=>items.some(([key,,type])=>key===path&&type!=="computed"));}
+ function build(records,configured=[]){
+  const rows=records.filter(row=>!row.demo).slice().sort((a,b)=>dateRank(b)-dateRank(a)||text(b.updatedAt||b.updated_at).localeCompare(text(a.updatedAt||a.updated_at))),models=unique([...rows.map(model),...configured.map(item=>item.model)]);
   return {models,laboratories:laboratories.map(({value,label})=>({value,label})),defaults(selected){
+   const saved=configured.find(item=>key(item.model)===key(selected));
+   if(saved)return {model:saved.model,cells:Object.fromEntries(Object.entries(saved.cells||{}).filter(([cell])=>configurable('cells.'+cell))),configured:true};
    const matches=rows.filter(row=>key(model(row))===key(selected)),cells={};
    for(const field of fields){
     for(const row of matches){
@@ -44,5 +47,5 @@
    return {model:models.find(value=>key(value)===key(selected))||text(selected),cells};
   }};
  }
- window.EmissionVehicleDefaults=Object.freeze({build,laboratory});
+ window.EmissionVehicleDefaults=Object.freeze({build,laboratory,key,configurable});
 })();
