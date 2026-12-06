@@ -42,7 +42,8 @@
   return '<article class="dashboard-card wide"><div class="dashboard-card-head"><h3>Distance to Emission Limit</h3></div><div class="dashboard-heatmap"><table><thead><tr><th>Commercial Name / Test ID</th>'+GAS.map(p=>'<th>'+p+'</th>').join('')+'</tr></thead><tbody>'+list.map(r=>'<tr><th>'+esc(r.model)+'<small>'+esc(r.id)+'</small></th>'+GAS.map(p=>distanceCell(r,p)).join('')+'</tr>').join('')+'</tbody></table></div></article>';
  }
  function regressionSelect(id,current){return '<label class="chart-control">Prediction<select id="'+id+'">'+Object.entries(window.EmissionRegression.labels).map(([key,label])=>'<option value="'+key+'" '+(key===current?'selected':'')+'>'+label+'</option>').join('')+'</select></label>'}
- function gradeCharts(list){return '<section class="dashboard-section"><h2 class="dashboard-section-title">CO₂ Grades · Product Stage 1 &amp; Stage 2</h2><p class="dashboard-section-help">Both stages use Combined CO₂. Each point uses the limits recorded for that test. Forecasts use the latest test’s limits; click a point for g/km and grade details.</p><div class="dashboard-shared-control">'+regressionSelect('gradeForecastMethod',state.gradeForecast)+'</div><div class="dashboard-grid">'+[...state.vehicles].map((model,i)=>card(0,model,'A–G+ grade bands · Stage 1 and Stage 2','gradeChart'+i,'',true)).join('')+'</div></section>'}
+ function gradeCharts(list){return '<section class="dashboard-section"><h2 class="dashboard-section-title">CO₂ Grades</h2><div class="dashboard-shared-control">'+regressionSelect('gradeForecastMethod',state.gradeForecast)+'</div><div class="dashboard-grid">'+[...state.vehicles].map((model,i)=>[1,2].map(stage=>'<article class="dashboard-card"><div class="dashboard-card-head"><h3>'+esc(model)+' · Stage '+stage+'</h3></div><div class="chart-box"><canvas id="gradeChart'+i+'Stage'+stage+'"></canvas></div></article>').join('')).join('')+'</div></section>'}
+
  function sectionsHTML(list){
   const single=state.vehicles.size===1;
   return '<section class="dashboard-section"><h2 class="dashboard-section-title">Emission Results and Legal Limits</h2><div class="dashboard-grid">'+
@@ -123,17 +124,17 @@
  function gradeBands(){return {id:'gradeBands',beforeDraw(chart){const {ctx,chartArea:area,scales:{y}}=chart;if(!area)return;ctx.save();ctx.beginPath();ctx.rect(area.left,area.top,area.width,area.height);ctx.clip();window.EmissionGrades.colors.forEach((color,i)=>{const top=y.getPixelForValue(i+1),bottom=y.getPixelForValue(i);ctx.globalAlpha=.10;ctx.fillStyle=color;ctx.fillRect(area.left,top,area.width,bottom-top);ctx.globalAlpha=.45;ctx.strokeStyle=color;ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(area.left,top);ctx.lineTo(area.right,top);ctx.stroke();ctx.globalAlpha=1;ctx.fillStyle=color;ctx.font='bold 12px "Times New Roman"';ctx.fillText(window.EmissionGrades.grades[i],area.right-24,(top+bottom)/2+4)});ctx.restore()}}}
  function drawGrades(list){
   [...state.vehicles].forEach((vehicle,index)=>{
-   const id='gradeChart'+index,records=chronological(list.filter(r=>r.model===vehicle)),datasets=[],notes=[];
+   const records=chronological(list.filter(r=>r.model===vehicle));
    for(const stage of [1,2]){
+    const id='gradeChart'+index+'Stage'+stage,datasets=[];
     const entries=records.map((r,i)=>({r,x:i+1,result:window.EmissionGrades.evaluate(r,stage)})).filter(e=>!e.result.error),color=stage===1?'#206c56':'#4f82a5';
     const points=entries.map(e=>({x:e.x,y:e.result.position}));
     const details=(result)=>['Combined CO₂: '+fmt(result.co2,5)+' g/km','Stage '+stage+' grade: '+result.grade,...result.bands.map(b=>b.name+': '+(b.low===0?'0 ≤ ':fmt(b.low,5)+' < ')+'CO₂ ≤ '+fmt(b.high,5)+' g/km')];
     datasets.push({label:'Stage '+stage,data:points,showLine:true,tension:0,borderColor:color,backgroundColor:color,pointRadius:5,meta:entries.map(e=>({...meta(e.r),details:details(e.result)}))});
-    const fit=window.EmissionRegression.fit(records.map((r,i)=>({x:i+1,y:window.EmissionGrades.combined(r)})),state.gradeForecast);notes.push('Stage '+stage+': '+entries.length+'/'+records.length+' assessed; '+(fit.error?fit.error:'n='+fit.n+', R²='+fmt(fit.r2,3)));
-    if(!fit.error&&entries.length){const latest=entries.at(-1),next=records.length+1,predicted=fit.predict(next);if(predicted>=0&&Number.isFinite(predicted)){const result={...latest.result,co2:predicted,grade:window.EmissionGrades.classify(predicted,latest.result.values)};datasets.push({label:'Stage '+stage+' · Forecast',data:[points.at(-1),{x:next,y:window.EmissionGrades.position(predicted,result.values)}],showLine:true,tension:0,borderColor:color,backgroundColor:color,borderDash:[7,5],pointStyle:'triangle',pointRadius:6,meta:[{...meta(latest.r),details:details(latest.result)},{id:'Next test forecast',vehicle,details:[...details(result),'Assumes limits from '+latest.r.id]}]});}else notes.push('Stage '+stage+': forecast outside the physical range; not displayed.');}
-   }
+    const fit=window.EmissionRegression.fit(records.map((r,i)=>({x:i+1,y:window.EmissionGrades.combined(r)})),state.gradeForecast);
+    if(!fit.error&&entries.length){const latest=entries.at(-1),next=records.length+1,predicted=fit.predict(next);if(predicted>=0&&Number.isFinite(predicted)){const result={...latest.result,co2:predicted,grade:window.EmissionGrades.classify(predicted,latest.result.values)};datasets.push({label:'Stage '+stage+' · Forecast',data:[points.at(-1),{x:next,y:window.EmissionGrades.position(predicted,result.values)}],showLine:true,tension:0,borderColor:color,backgroundColor:color,borderDash:[7,5],pointStyle:'triangle',pointRadius:6,meta:[{...meta(latest.r),details:details(latest.result)},{id:'Next test forecast',vehicle,details:[...details(result),'Assumes limits from '+latest.r.id]}]});}}
    make(id,'scatter',[],datasets,'grade position',{plugins:[gradeBands()],scales:{x:{type:'linear',title:{display:true,text:'Test sequence'},ticks:{precision:0}},y:{min:0,suggestedMax:8.7,title:{display:true,text:'Grade bands · test-specific CO₂ limits'},ticks:{stepSize:1,callback:v=>v===0?'0':v>=1&&v<=8?window.EmissionGrades.grades[v-1]+' upper':v>8?'Above G+':''}}}});
-   fitNote(id,notes.concat('Missing or incomplete stage limits are excluded. Forecasts are estimates.'));
+   }
   });
  }
  function draw(list){
