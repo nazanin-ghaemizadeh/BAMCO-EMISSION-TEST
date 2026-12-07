@@ -1,4 +1,4 @@
-/* Plain vertical arrows move the typing caret while a test is being edited. */
+/* Plain vertical arrows move between editable test/default fields. */
 (() => {
   'use strict';
 
@@ -9,7 +9,9 @@
   let lastField = null;
 
   function canEnter(field) {
-    return !field.matches(':disabled, [readonly], [type="hidden"]') && !field.closest('[hidden], [inert]');
+    return !field.matches(':disabled, [readonly], [type="hidden"]') &&
+      !field.closest('[hidden], [inert], details:not([open])') &&
+      getComputedStyle(field).display !== 'none' && getComputedStyle(field).visibility !== 'hidden';
   }
 
   body?.addEventListener('focusin', event => {
