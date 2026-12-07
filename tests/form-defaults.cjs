@@ -66,6 +66,8 @@ test('vertical arrows move through editable record fields and preserve entered v
  Object.defineProperties(body, {scrollHeight:{value:3000}, clientHeight:{value:600}});
  body.scrollBy = options => scrolls.push(options.top);
  assert.equal(d.activeElement, field('C6'));
+ assert.equal(d.getElementById('testForm').getAttribute('autocomplete'), 'off');
+ for(const el of d.querySelectorAll('[data-key]'))assert.equal(el.getAttribute('autocomplete'),'off');
  press('ArrowDown');
  assert.equal(d.activeElement, field('C7'));
  picker.focus();

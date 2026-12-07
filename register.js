@@ -88,7 +88,7 @@
   else if(!editable||type==='computed')cell='<span class="field-value" '+(type==='computed'?'data-calculated="'+esc(path)+'"':'')+'>'+esc(display(value))+'</span>';
   else{
    const readOnly=path==='cells.C5'&&mode!=='create';
-   const attrs=(inferred?' data-derived-feature="true" ':'')+(mode==='defaults'&&!fixedFields.has(path)?' disabled ':'')+(path==='cells.C6'?' placeholder="1405/08/09" inputmode="numeric" pattern="[0-9۰-۹٠-٩]{4}/[0-9۰-۹٠-٩]{2}/[0-9۰-۹٠-٩]{2}" ':'')+' id="'+id+'" data-key="'+esc(path)+'" data-section="'+section+'" '+(readOnly?'readonly ':'')+(path==='cells.C5'?'required maxlength="128" ':'')+(path==='cyclePhaseCount'?'min="1" max="8" ':'');
+   const attrs=(inferred?' data-derived-feature="true" ':'')+(mode==='defaults'&&!fixedFields.has(path)?' disabled ':'')+(path==='cells.C6'?' placeholder="1405/08/09" inputmode="numeric" pattern="[0-9۰-۹٠-٩]{4}/[0-9۰-۹٠-٩]{2}/[0-9۰-۹٠-٩]{2}" ':'')+' autocomplete="off" autocorrect="off" spellcheck="false" id="'+id+'" data-key="'+esc(path)+'" data-section="'+section+'" '+(readOnly?'readonly ':'')+(path==='cells.C5'?'required maxlength="128" ':'')+(path==='cyclePhaseCount'?'min="1" max="8" ':'');
    if(path==='cells.C9'){
     cell='<select'+attrs+'>'+laboratoryOptions(value)+'</select>';
    }else if(type==='select'){
