@@ -1,0 +1,38 @@
+/* Shared dropdown styling, including browser-supported native popup menus. */
+body select:not([multiple]){
+ appearance:none;-webkit-appearance:none;
+ min-height:42px;padding:10px 42px 10px 14px!important;
+ border:1px solid #d6e5de!important;border-radius:13px!important;
+ background-color:#fbfdfc!important;
+ background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='%23698d7e' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m7 10 5 5 5-5'/%3E%3C/svg%3E")!important;
+ background-repeat:no-repeat!important;background-position:right 13px center!important;
+ color:#285746;line-height:1.4;cursor:pointer;
+ box-shadow:0 2px 6px #244e3c05;
+ transition:border-color .18s ease,box-shadow .18s ease,background-color .18s ease;
+}
+body select:not([multiple]):hover:not(:disabled){border-color:#a9cdbb!important;background-color:#f5faf7!important}
+body select:not([multiple]):focus-visible{outline:none!important;border-color:#78af96!important;box-shadow:0 0 0 3px #8ac4a526,0 3px 10px #244e3c08!important}
+body select:not([multiple]):disabled{cursor:default;color:#8b9e94;background-color:#f3f6f4!important;box-shadow:none;opacity:.7}
+body select option{color:#285746;background:#fff}
+.page-size select{min-width:80px}
+.chart-control select{min-height:40px}
+.vehicle-combobox>summary,.dashboard-multi-select>summary{border-radius:13px;border-color:#d6e5de;background:#fbfdfc;box-shadow:0 2px 6px #244e3c05;transition:border-color .18s,box-shadow .18s}
+.vehicle-combobox>summary:hover,.dashboard-multi-select>summary:hover{border-color:#a9cdbb;background:#f5faf7}
+.vehicle-menu,.vehicle-options{border-color:#e0ebe5;border-radius:16px;box-shadow:0 12px 32px #244e3c14,0 2px 6px #244e3c06}
+@supports (appearance:base-select){
+ body select:not([multiple]),body select:not([multiple])::picker(select){appearance:base-select}
+ body select:not([multiple]){background-image:none!important;padding-right:14px!important;align-items:center;gap:14px}
+ body select:not([multiple])::picker-icon{color:#739685;transition:rotate .18s ease;font-size:12px}
+ body select:not([multiple]):open::picker-icon{rotate:180deg}
+ body select:not([multiple])::picker(select){
+  margin-top:7px;padding:7px;border:1px solid #dce9e1;border-radius:15px;
+  background:#fff;color:#285746;box-shadow:0 14px 36px #214c391a,0 3px 8px #214c3908;
+  max-height:min(320px,50dvh);overflow-y:auto;scrollbar-width:thin;scrollbar-color:#cadfd3 transparent;
+ }
+ body select:not([multiple]) option{padding:10px 12px;min-height:40px;border-radius:9px;margin:2px 0;gap:10px;font:inherit;white-space:normal;overflow-wrap:anywhere;transition:background-color .12s}
+ body select:not([multiple]) option:hover,body select:not([multiple]) option:focus{background:#f0f7f3;outline:none}
+ body select:not([multiple]) option:checked{background:#e8f4ed;color:#1f684d;font-weight:700}
+ body select:not([multiple]) option::checkmark{color:#2e8a64;font-size:14px}
+ body select:not([multiple]) option:disabled{color:#9aa99f;background:#f8faf9}
+}
+@media(prefers-reduced-motion:reduce){body select,.vehicle-combobox>summary,.dashboard-multi-select>summary{transition:none!important}body select::picker-icon{transition:none!important}}
