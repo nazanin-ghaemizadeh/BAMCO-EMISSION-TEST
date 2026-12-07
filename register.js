@@ -73,22 +73,20 @@
  function latinDigits(value){return String(value??'').replace(/[۰-۹]/g,c=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(c))).replace(/[٠-٩]/g,c=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(c)))}
  function solarDate(value){const text=latinDigits(value).trim(),match=text.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);if(!match)return text;if(Number(match[1])<1700)return match[1]+'/'+match[2].padStart(2,'0')+'/'+match[3].padStart(2,'0');const date=new Date(Date.UTC(+match[1],+match[2]-1,+match[3],12));const parts=new Intl.DateTimeFormat('en-US-u-ca-persian',{timeZone:'Asia/Tehran',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(date);return ['year','month','day'].map(type=>parts.find(p=>p.type===type).value).join('/');}
  function dateSortKey(value){const m=solarDate(value).match(/^(\d{4})\/(\d{2})\/(\d{2})$/);return m?Number(m.slice(1).join('')):0}
- function today(){const parts=new Intl.DateTimeFormat('en-US-u-ca-persian',{timeZone:'Asia/Tehran',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());return ['year','month','day'].map(type=>parts.find(p=>p.type===type).value).join('/')}
 
  function uuid(){if(window.crypto?.randomUUID)return window.crypto.randomUUID();const bytes=window.crypto?.getRandomValues?window.crypto.getRandomValues(new Uint8Array(16)):Array.from({length:16},()=>Math.floor(Math.random()*256));return [...bytes].map(x=>x.toString(16).padStart(2,'0')).join('')}
- function createId(){let id;do{id='R83-'+today().slice(0,4)+'-'+uuid().slice(0,8).toUpperCase()}while(rows.some(r=>r.id===id));return id}
- function newTest(){const id=createId();return normalize({id,date:today(),model:'',testStatus:'Draft',cells:{C5:id,C6:today()}})}
+ function newTest(){return normalize({id:'',date:'',model:'',testStatus:'Draft',cells:{C5:'',C6:''}})}
  function field(label,path,type='text',options='',section=-1,valueOverride){
   if(path==='cells.C6'){type='text';label='Date (Solar Hijri)';}
   if(path==='cells.C9'){type='select';options=references().laboratories;}
   const inferred=gradeFeatureValue(path);if(inferred)valueOverride=inferred;
   const value=path==='cells.C111'?massRatio(draft):valueOverride!==undefined?valueOverride:getPath(draft,path),editable=['edit','create','defaults'].includes(mode),id='record-field-'+(++inputIndex);
   let cell;
-  if(mode==='defaults'&&!configurable(path)&&!/^cells\.gradeStage[12]_\d$/.test(path)&&!inferred)cell='<span class="field-hint">'+(path==='cells.C15'?esc(draft.model):type==='computed'?'Calculated in each test':'Generated for each new test')+'</span>';
+  if(mode==='defaults'&&!configurable(path)&&!/^cells\.gradeStage[12]_\d$/.test(path)&&!inferred)cell='<span class="field-hint">'+(path==='cells.C15'?esc(draft.model):type==='computed'?'Calculated in each test':'Entered manually for each test')+'</span>';
   else if(!editable||type==='computed')cell='<span class="field-value" '+(type==='computed'?'data-calculated="'+esc(path)+'"':'')+'>'+esc(display(value))+'</span>';
   else{
    const readOnly=path==='cells.C5'&&mode!=='create';
-   const attrs=(inferred?' data-derived-feature="true" ':'')+(mode==='defaults'&&!fixedFields.has(path)?' disabled ':'')+(path==='cells.C6'?' placeholder="1405/08/09" inputmode="numeric" pattern="[0-9۰-۹٠-٩]{4}/[0-9۰-۹٠-٩]{2}/[0-9۰-۹٠-٩]{2}" ':'')+' autocomplete="off" autocorrect="off" spellcheck="false" id="'+id+'" data-key="'+esc(path)+'" data-section="'+section+'" '+(readOnly?'readonly ':'')+(path==='cells.C5'?'required maxlength="128" ':'')+(path==='cyclePhaseCount'?'min="1" max="8" ':'');
+   const attrs=(inferred?' data-derived-feature="true" ':'')+(mode==='defaults'&&!fixedFields.has(path)?' disabled ':'')+(path==='cells.C6'?' required placeholder="YYYY/MM/DD" inputmode="numeric" pattern="[0-9۰-۹٠-٩]{4}/[0-9۰-۹٠-٩]{2}/[0-9۰-۹٠-٩]{2}" ':'')+' autocomplete="off" autocorrect="off" spellcheck="false" id="'+id+'" data-key="'+esc(path)+'" data-section="'+section+'" '+(readOnly?'readonly ':'')+(path==='cells.C5'?'required maxlength="128" ':'')+(path==='cyclePhaseCount'?'min="1" max="8" ':'');
    if(path==='cells.C9'){
     cell='<select'+attrs+'>'+laboratoryOptions(value)+'</select>';
    }else if(type==='select'){
@@ -288,7 +286,7 @@
  }
  async function save(event){
   event.preventDefault();if(saving||!draft)return;if(!connected||!central.ready()){central.ask();notice('Restoring your Task Management session. Please save again after reconnecting.',true);return;}if(mode==='defaults')return saveDefaults();collect();if(window.EmissionGrades)for(const stage of [1,2]){const result=window.EmissionGrades.bounds(draft,stage);if(result.error&&!result.empty)return notice(result.error,true);}const id=String(draft.cells?.C5||draft.id||'').trim();if(!id||id.length>128||id.includes('/'))return notice('Enter a unique test ID of up to 128 characters, without a slash.',true);
-  
+  if(!dateSortKey(draft.cells?.C6))return notice('Enter the test date as YYYY/MM/DD (Solar Hijri).',true);
   draft.id=id;draft.cells??={};draft.cells.C5=id;draft.date=solarDate(draft.cells.C6||'');draft.cells.C6=draft.date;draft.model=draft.cells.C15||'';let latest=getSaved();if(!latest)return notice(storageError,true);
   const saved=latest.find(r=>r.id===id);
   if(mode==='create'&&saved)return notice('This test ID already exists. Choose a different ID.',true);
