@@ -13,7 +13,7 @@
  const central=window.BamcoCentral;let connected=false,revisions={};
  let rows=[],draft=null,original=null,cleanDraft=null,mode='open',pendingFiles=[],inputIndex=0,storageError='',saving=false,lastTrigger=null,autoFilled={};
  let gradeInputSignature=null,gradeInputError='';
- let vehicleDefaults=[],defaultsReady=false,fixedFields=new Set(),defaultsBaseline='',defaultsRevision=null,pendingVehicle=null,currentPage=1,pageSize='20',autoPageSize=5;
+ let vehicleDefaults=[],defaultsReady=false,fixedFields=new Set(),defaultsBaseline='',defaultsRevision=null,pendingVehicle=null,registerVehicle='',currentPage=1,pageSize='20',autoPageSize=5;
  const references=()=>window.EmissionVehicleDefaults.build(rows,vehicleDefaults);
  const configurable=path=>window.EmissionVehicleDefaults.configurable(path);
  function normalize(r){r.cells??={};r.id=r.cells.C5||r.id;r.date=solarDate(r.cells.C6||r.date);if(r.cells.C6)r.cells.C6=r.date;r.model=r.cells.C15||r.model;r.results??={};r.attachments??=[];r.history??=[];r.phaseData??={};r.limits??={};r.resultUnits??={};r.limitsUnits??={};return r}
@@ -54,7 +54,11 @@
  }
  function statusHTML(r){const s=result(r);return s==='Pass'||s==='Fail'?'<span class="status-face '+s.toLowerCase()+'" role="img" aria-label="'+(s==='Pass'?'Pass · green smiling face':'Fail · red crying face')+'" title="'+esc(s)+'">'+FACES[s]+'<span>'+s+'</span></span>':'<span class="pending-status">Not assessed</span>'}
  function render(){
-  const ordered=rows.map(record=>({record,dateKey:dateSortKey(record.date)}));
+  const models=[...new Set(rows.map(r=>String(r.model||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'en'));
+  if(registerVehicle&&!models.includes(registerVehicle)){registerVehicle='';currentPage=1;}
+  $('registerVehicleFilter').innerHTML='<option value="">All vehicles</option>'+models.map(model=>'<option value="'+esc(model)+'">'+esc(model)+'</option>').join('');
+  $('registerVehicleFilter').value=registerVehicle;
+  const ordered=rows.filter(r=>!registerVehicle||String(r.model||'').trim()===registerVehicle).map(record=>({record,dateKey:dateSortKey(record.date)}));
   ordered.sort((a,b)=>b.dateKey-a.dateKey||String(b.record.id).localeCompare(String(a.record.id),'en'));
   const datedCount=ordered.filter(entry=>entry.dateKey>0).length;
   const size=rowsPerPage(),pages=Math.max(1,Math.ceil(ordered.length/size));currentPage=Math.max(1,Math.min(currentPage,pages));const start=(currentPage-1)*size;
@@ -315,6 +319,7 @@
  $('createTest').onclick=()=>open('create',null,$('createTest'));
  $('vehicleDefaults').onclick=openDefaults;
  $('previousPage').onclick=()=>{currentPage--;render()};$('nextPage').onclick=()=>{currentPage++;render()};
+ $('registerVehicleFilter').onchange=event=>{registerVehicle=event.target.value;currentPage=1;render()};
  $('pageSize').onchange=event=>{pageSize=event.target.value;currentPage=1;render()};
  $('registerTab').addEventListener('click',()=>setTimeout(render,0));window.addEventListener('load',()=>render());
  let resizeTimer;window.addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{if(pageSize==='auto')render()},100)});

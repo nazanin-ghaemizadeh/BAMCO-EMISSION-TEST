@@ -164,3 +164,5 @@ body.dialog-open{overflow:hidden}
 
 .defaults-summary-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
 @media(max-width:760px){.defaults-summary{flex-wrap:wrap}.defaults-summary-actions{margin-left:auto}}
+
+.register-filters{display:flex;align-items:center;gap:12px;padding:14px 18px;background:#f7fbf9;border-bottom:1px solid #dce9e3;flex-wrap:wrap}.register-filters label{font-weight:700;color:#315d50}.register-filters select{font:inherit;color:#245e4e;background:#fff;border:1px solid #cfe2d9;border-radius:12px;min-height:42px;width:260px;max-width:100%;padding:8px 14px;cursor:pointer}.register-filters select:focus-visible{outline:2px solid #83bca6;outline-offset:2px}@media(max-width:600px){.register-filters select{flex:1;min-width:0}}
