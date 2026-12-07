@@ -37,7 +37,6 @@ begin
  if TG_OP='INSERT' then
   NEW.created_by:=auth.uid(); NEW.updated_by:=auth.uid(); NEW.revision:=1; NEW.created_at:=clock_timestamp();
  else
-  if NEW.id<>OLD.id then raise exception 'Test ID is immutable'; end if;
   NEW.created_by:=OLD.created_by; NEW.created_at:=OLD.created_at; NEW.updated_by:=auth.uid(); NEW.revision:=OLD.revision+1;
  end if;
  NEW.updated_at:=clock_timestamp(); return NEW;
@@ -59,7 +58,7 @@ revoke all on function private.emission_stamp() from public,anon,authenticated;
 revoke all on function private.emission_audit() from public,anon,authenticated;
 create trigger emission_audit after insert or update or delete on public.emission_tests for each row execute function private.emission_audit();
 insert into storage.buckets(id,name,public,file_size_limit) values('emission-attachments','emission-attachments',false,52428800) on conflict(id) do nothing;
-create policy emission_files_read on storage.objects for select to authenticated using(bucket_id='emission-attachments' and public.can_access_feature('emissionTests','view') and exists(select 1 from public.emission_tests t where t.id=(storage.foldername(name))[1]));
-create policy emission_files_insert on storage.objects for insert to authenticated with check(bucket_id='emission-attachments' and public.can_access_feature('emissionTests','edit') and exists(select 1 from public.emission_tests t where t.id=(storage.foldername(name))[1]));
+create policy emission_files_read on storage.objects for select to authenticated using(bucket_id='emission-attachments' and public.can_access_feature('emissionTests','view') and exists(select 1 from public.emission_tests t where t.id=(storage.foldername(name))[1] or exists(select 1 from jsonb_array_elements(coalesce(t.data->'attachments','[]'::jsonb)) a where a->>'path'=storage.objects.name)));
+create policy emission_files_insert on storage.objects for insert to authenticated with check(bucket_id='emission-attachments' and public.can_access_feature('emissionTests','edit') and exists(select 1 from public.emission_tests t where t.id=(storage.foldername(name))[1] or exists(select 1 from jsonb_array_elements(coalesce(t.data->'attachments','[]'::jsonb)) a where a->>'path'=storage.objects.name)));
 
 alter table public.emission_tests add constraint emission_id_integrity check (data ? 'id' and length(id)>0 and position('/' in id)=0);

@@ -36,7 +36,7 @@
   defaultsReady=!presets.error;if(defaultsReady)vehicleDefaults=presets.data.filter(item=>item.model&&item.cells);
   render();refreshReferenceOptions();$('pageNotice').textContent=presets.error?'Vehicle defaults could not be loaded. Reopen from Task Management before creating a test.':'';
  }
- async function saveCentral(record,isNew){if(!connected||!central.ready())throw Error('Central connection is unavailable. Reopen from Task Management.');const payload={data:record,updated_by:central.user().id};if(isNew){payload.id=record.id;payload.created_by=central.user().id;}const path='emission_tests'+(isNew?'':'?id=eq.'+encodeURIComponent(record.id)+'&revision=eq.'+revisions[record.id]);const result=await central.request(path,{method:isNew?'POST':'PATCH',body:payload,prefer:'return=representation'});if(!result?.length)throw Error('This test changed on another device or access was removed. Reopen the latest record.');revisions[record.id]=result[0].revision;}
+ async function saveCentral(record,isNew,previousId=record.id){if(!connected||!central.ready())throw Error('Central connection is unavailable. Reopen from Task Management.');const payload={id:record.id,data:record,updated_by:central.user().id};if(isNew){payload.id=record.id;payload.created_by=central.user().id;}const path='emission_tests'+(isNew?'':'?id=eq.'+encodeURIComponent(previousId)+'&revision=eq.'+revisions[previousId]);const result=await central.request(path,{method:isNew?'POST':'PATCH',body:payload,prefer:'return=representation'});if(!result?.length)throw Error('This test changed on another device or access was removed. Reopen the latest record.');if(previousId!==record.id)delete revisions[previousId];revisions[record.id]=result[0].revision;}
 
  function stable(value){if(value===null||typeof value!=='object')return JSON.stringify(value);if(Array.isArray(value))return '['+value.map(stable).join(',')+']';return '{'+Object.keys(value).sort().map(k=>JSON.stringify(k)+':'+stable(value[k])).join(',')+'}'}
  function getPath(object,path){return path.split('.').reduce((v,k)=>v?.[k],object)}
@@ -85,7 +85,7 @@
   if(mode==='defaults'&&!configurable(path)&&!/^cells\.gradeStage[12]_\d$/.test(path)&&!inferred)cell='<span class="field-hint">'+(path==='cells.C15'?esc(draft.model):type==='computed'?'Calculated in each test':'Entered manually for each test')+'</span>';
   else if(!editable||type==='computed')cell='<span class="field-value" '+(type==='computed'?'data-calculated="'+esc(path)+'"':'')+'>'+esc(display(value))+'</span>';
   else{
-   const readOnly=path==='cells.C5'&&mode!=='create';
+   const readOnly=false;
    const attrs=(inferred?' data-derived-feature="true" ':'')+(mode==='defaults'&&!fixedFields.has(path)?' disabled ':'')+(path==='cells.C6'?' required placeholder="YYYY/MM/DD" inputmode="numeric" pattern="[0-9۰-۹٠-٩]{4}/[0-9۰-۹٠-٩]{2}/[0-9۰-۹٠-٩]{2}" ':'')+' autocomplete="off" autocorrect="off" spellcheck="false" id="'+id+'" data-key="'+esc(path)+'" data-section="'+section+'" '+(readOnly?'readonly ':'')+(path==='cells.C5'?'required maxlength="128" ':'')+(path==='cyclePhaseCount'?'min="1" max="8" ':'');
    if(path==='cells.C9'){
     cell='<select'+attrs+'>'+laboratoryOptions(value)+'</select>';
@@ -285,22 +285,23 @@
   catch(e){notice(e.message,true)}
  }
  async function save(event){
-  event.preventDefault();if(saving||!draft)return;if(!connected||!central.ready()){central.ask();notice('Restoring your Task Management session. Please save again after reconnecting.',true);return;}if(mode==='defaults')return saveDefaults();collect();if(window.EmissionGrades)for(const stage of [1,2]){const result=window.EmissionGrades.bounds(draft,stage);if(result.error&&!result.empty)return notice(result.error,true);}const id=String(draft.cells?.C5||draft.id||'').trim();if(!id||id.length>128||id.includes('/'))return notice('Enter a unique test ID of up to 128 characters, without a slash.',true);
+  event.preventDefault();if(saving||!draft)return;if(!connected||!central.ready()){central.ask();notice('Restoring your Task Management session. Please save again after reconnecting.',true);return;}if(mode==='defaults')return saveDefaults();collect();if(window.EmissionGrades)for(const stage of [1,2]){const result=window.EmissionGrades.bounds(draft,stage);if(result.error&&!result.empty)return notice(result.error,true);}const id=String(draft.cells?.C5??'').trim();if(!id||id.length>128||id.includes('/'))return notice('Enter a unique test ID of up to 128 characters, without a slash.',true);
   if(!dateSortKey(draft.cells?.C6))return notice('Enter the test date as YYYY/MM/DD (Solar Hijri).',true);
   draft.id=id;draft.cells??={};draft.cells.C5=id;draft.date=solarDate(draft.cells.C6||'');draft.cells.C6=draft.date;draft.model=draft.cells.C15||'';let latest=getSaved();if(!latest)return notice(storageError,true);
-  const saved=latest.find(r=>r.id===id);
-  if(mode==='create'&&saved)return notice('This test ID already exists. Choose a different ID.',true);
+  const previousId=mode==='edit'?original.id:id;
+  const saved=latest.find(r=>r.id===previousId);
+  if(latest.some(r=>r.id===id&&(mode==='create'||r.id!==previousId)))return notice('This test ID already exists. Choose a different ID.',true);
   if(mode==='edit'&&(!saved||stable(saved)!==stable(original)))return notice('This test changed in another window. Your edits are kept here; reopen the latest record before saving.',true);
   saving=true;$('saveRecord').disabled=true;
   try{
    const uploaded=[];for(const pending of pendingFiles){await putFile(pending.id,pending.file);uploaded.push({id:pending.id,testId:id,name:pending.file.name,size:pending.file.size,type:pending.file.type,kind:'Attachment',at:new Date().toISOString()})}draft.attachments.push(...uploaded);pendingFiles=[];
    const at=new Date().toISOString();draft.history=[...(original?.history||[]),...changes(original,draft).map(x=>({...x,at,actor:central.user()?.id||'unavailable',section:GROUPS.findIndex(([,fields])=>fields.some(([k])=>k===x.key.split('.')[0]))}))];draft.updatedAt=at;
    // Re-read after asynchronous file writes so unrelated edits are preserved.
-   latest=getSaved();if(!latest)throw Error(storageError);const current=latest.find(r=>r.id===id);
-   if(mode==='create'&&current)throw Error('This test ID was created elsewhere. Choose a different ID.');
+   latest=getSaved();if(!latest)throw Error(storageError);const current=latest.find(r=>r.id===previousId);
+   if(latest.some(r=>r.id===id&&(mode==='create'||r.id!==previousId)))throw Error('This test ID was created elsewhere. Choose a different ID.');
    if(mode==='edit'&&(!current||stable(current)!==stable(original)))throw Error('This test changed while saving. Your edits are kept here; reopen the latest record.');
-   const next=mode==='create'?[...latest,clone(draft)]:latest.map(r=>r.id===id?clone(draft):r);
-   await saveCentral(clone(draft),mode==='create');rows=next;render();window.dispatchEvent(new CustomEvent('bamco:emission-tests-updated',{detail:{id}}));$('pageNotice').textContent=id+' saved in central database.';saving=false;finishClose();
+   const next=mode==='create'?[...latest,clone(draft)]:latest.map(r=>r.id===previousId?clone(draft):r);
+   await saveCentral(clone(draft),mode==='create',previousId);rows=next;render();window.dispatchEvent(new CustomEvent('bamco:emission-tests-updated',{detail:{id}}));$('pageNotice').textContent=id+' saved in central database.';saving=false;finishClose();
   }catch(e){notice('Could not save: '+e.message,true)}
   finally{saving=false;$('saveRecord').disabled=false}
  }
