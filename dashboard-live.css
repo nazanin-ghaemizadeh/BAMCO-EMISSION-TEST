@@ -249,3 +249,11 @@
 #insightDetailsDialog .insight-test-readings tbody tr:nth-child(even){background:#f4f8fa}
 #insightDetailsDialog .insight-test-readings td.pass{background:#e7f5eb;color:#16765f}
 #insightDetailsDialog .insight-test-readings td.fail{background:#fcebee;color:#bb3849}
+
+
+/* Consistent chart labels; independent I/MR plots without a divider. */
+.report-section .chart-control,.report-section .chart-control select,.report-section .cycle-legend,.report-section .cycle-legend span{font-weight:400!important}
+.report-section .imr-plots{display:grid;grid-template-columns:minmax(0,1fr);gap:18px}
+.report-section .imr-plot{min-width:0;margin:0;padding:0;border:0;background:none}
+.report-section .imr-plot::before,.report-section .imr-plot::after{content:none!important;display:none!important}
+.report-section .imr-plot h4{font-family:"Times New Roman",Times,serif;font-size:16px;font-weight:400;color:#244a43;margin:0 0 8px}
