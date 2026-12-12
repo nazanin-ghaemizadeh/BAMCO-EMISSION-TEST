@@ -127,6 +127,8 @@
 @media print{#backToTop{display:none}}
 
 /* Separate adjacent charts, including nested cycle and grade panels. */
+.report-section > .dashboard-section + .dashboard-card::before,
+.report-section > .environment-charts-grid + .dashboard-card::before,
 .report-section .dashboard-card + .dashboard-card::before,
 .report-section .dashboard-unit-chart + .dashboard-unit-chart::before,
 .report-section > .dashboard-card + .dashboard-section::before,
@@ -200,3 +202,8 @@
 .report-section .grade-stack .dashboard-unit-chart+.dashboard-unit-chart::before{display:none}
 .report-section .grade-stack .dashboard-unit-chart>.stage-title{display:block;text-align:center;margin:0;padding:14px 0 0;background:#fff;border:1px solid #dce8e1;border-bottom:0;border-radius:15px 15px 0 0}
 .report-section .grade-stack .stage-title+.chart-box{margin-top:0;border-top:0;border-radius:0 0 15px 15px}
+
+
+.report-section .insight-frame{min-width:0;max-width:100%;overflow-x:auto;border:1px solid #dce8e1;border-radius:15px;background:#fff;box-shadow:0 6px 15px #173f3b08;scrollbar-width:thin;scrollbar-color:#77aa9c #edf5f2}
+.report-section .insight-frame canvas{display:block;max-width:none}
+.insight-empty{padding:34px 20px;text-align:center;color:#506960;font-size:15px}
