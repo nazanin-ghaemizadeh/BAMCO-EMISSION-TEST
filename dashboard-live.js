@@ -324,9 +324,9 @@
  }
  function normalityNote(d){
   const a=d.normality;
-  if(!Number.isFinite(a.p))return {kind:'unavailable',text:'Jarque–Bera normality test unavailable (n = '+a.n+'). '+a.reason};
-  const reject=a.p<.05,p=a.p<.0001?'p < 0.0001':'p = '+a.p.toFixed(4);
-  return {kind:reject?'nonsignificant':'significant',text:'Jarque–Bera normality test: '+(reject?'Normality is rejected':'Normality is not rejected')+' at 5% (JB = '+a.jb.toFixed(3)+', '+p+', n = '+a.n+').'+(a.n<20?' Approximate p-value; interpret small samples cautiously.':'')};
+  if(!Number.isFinite(a.p))return {kind:'unavailable',text:'Normality test unavailable'};
+  const reject=a.p<.05;
+  return {kind:reject?'nonsignificant':'significant',text:reject?'Normality is rejected':'Normality is accepted'};
  }
  function histogramData(list,p){
   const rows=distributionRows(list,p).filter(r=>r.v!=null);
