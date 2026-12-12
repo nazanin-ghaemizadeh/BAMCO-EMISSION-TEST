@@ -138,3 +138,14 @@
  margin:6px 0 20px;
  background:linear-gradient(90deg,transparent,#a7c7bb 12%,#87b3a5 50%,#a7c7bb 88%,transparent);
 }
+
+.cycle-scroll{min-width:0;overflow-x:auto;padding:3px 3px 8px;scrollbar-width:thin;scrollbar-color:#77aa9c #edf5f2}
+.cycle-scroll:focus-visible{outline:2px solid #428a75;outline-offset:2px;border-radius:10px}
+@supports selector(::-webkit-scrollbar){
+ .cycle-scroll{scrollbar-width:auto;scrollbar-color:auto}
+ .cycle-scroll::-webkit-scrollbar{height:6px}
+ .cycle-scroll::-webkit-scrollbar-track{background:#edf5f2;border-radius:20px}
+ .cycle-scroll::-webkit-scrollbar-thumb{background:linear-gradient(90deg,#79b4a1,#408b78);border-radius:20px}
+ .cycle-scroll::-webkit-scrollbar-thumb:hover{background:#277561}
+}
+.cycle-axis-title{text-align:center;color:#506960;font-size:13px;font-weight:600;line-height:1.4}
