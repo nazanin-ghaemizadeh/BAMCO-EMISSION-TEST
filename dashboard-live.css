@@ -97,7 +97,7 @@
 .report-section .dashboard-kpi{position:relative;overflow:hidden;padding:20px 10px 24px;text-align:center;background:linear-gradient(165deg,var(--tint) -50%,white 65%);border-radius:18px;box-shadow:0 6px 18px #204a410c}
 .metric-symbol{margin:0 auto 13px;border:2px solid white;box-shadow:0 3px 8px #1940320c}
 .report-section .dashboard-kpi span{font-size:15px;color:#405b59;font-weight:600}
-.report-section .dashboard-kpi strong{font-size:clamp(29px,3vw,40px);color:var(--accent);line-height:1.15}
+.report-section .dashboard-kpi strong{display:block;width:100%;text-align:center;font-size:clamp(29px,3vw,40px);color:var(--accent);line-height:1.15}
 .report-section .dashboard-kpi:after{content:"";position:absolute;bottom:0;left:34%;width:32%;height:4px;border-radius:4px;background:var(--accent)}
 .report-section .dashboard-card,.report-section .dashboard-unit-chart{background:none;border:0;padding:0;overflow:visible;box-shadow:none}
 .report-section .dashboard-card-head{align-items:center;margin:12px 0}
