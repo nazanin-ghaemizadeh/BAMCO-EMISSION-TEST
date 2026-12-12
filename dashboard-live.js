@@ -56,17 +56,10 @@
  function resultIcon(key){
   return '<span role="img" aria-label="'+key+'" title="'+key+'" style="display:inline-block;width:28px;height:28px;vertical-align:middle;line-height:0">'+resultIcons[key].replace('<svg ','<svg width="28" height="28" ')+'</span>';
  }
- function resultSummary(counts){
-  const badges=[['Total','Total tests','#204e46'],['Pass','Passed','#176946'],['Fail','Failed','#ae343d'],['Unknown','Unknown','#525d6d']];
-  return '<div role="group" aria-label="Test results" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:10px;padding:12px 8px;background:#f2f7f6;border:1px solid #e4efeb;border-radius:10px;margin-top:12px">'+
-   badges.map(([key,label,color])=>'<div style="display:flex;align-items:center;justify-content:center;gap:8px;color:'+color+'">'+resultIcon(key)+'<span style="font-size:14px;font-weight:600">'+label+'</span><strong style="font-size:21px;color:inherit;font-variant-numeric:tabular-nums">'+counts[key]+'</strong></div>').join('')+'</div>';
- }
  function heatmapHTML(list){
-  const counts={Total:list.length,Pass:0,Fail:0,Unknown:0};
   const rows=list.map(r=>{
    const verdict=window.EmissionRegisterMath?.result(r);
    const key=verdict==='Pass'||verdict==='Fail'?verdict:'Unknown';
-   counts[key]++;
    return '<tr><th scope="row" style="text-align:left;padding-right:20px;color:#000">'+esc(r.id)+'</th>'+
     '<td style="white-space:nowrap;min-width:0;text-align:left;padding:9px 23px 9px 4px">'+esc(r.date||'—')+'</td>'+
     '<td style="min-width:58px;text-align:center;padding:4px 65px 4px 12px">'+resultIcon(key)+'</td>'+
@@ -76,7 +69,7 @@
    '<th scope="col" style="color:#696969;width:1%;text-align:left;padding-right:20px">Test ID</th><th scope="col" style="color:#696969;width:1%;text-align:left;padding-left:4px;padding-right:23px">Test Date</th>'+
    '<th scope="col" style="color:#696969;width:1%;text-align:center;padding:8px 65px 8px 12px">Result</th>'+
    GAS.map(p=>'<th scope="col" style="color:#696969;text-align:center">'+p+'</th>').join('')+
-   '</tr></thead><tbody>'+rows+'</tbody></table></div>'+resultSummary(counts)+'</article>';
+   '</tr></thead><tbody>'+rows+'</tbody></table></div></article>';
  }
  function regressionSelect(id,current){return '<label class="chart-control">Prediction<select id="'+id+'">'+Object.entries(window.EmissionRegression.labels).map(([key,label])=>'<option value="'+key+'" '+(key===current?'selected':'')+'>'+label+'</option>').join('')+'</select></label>'}
  function environmentControls(id){return pollutantSelect(id+'Pollutant',state[id+'Pollutant']||'CO2')+'<label class="chart-control">Cycle<select id="'+id+'Phase"><option value="p1" '+(state[id+'Phase']==='p1'?'selected':'')+'>Urban</option><option value="p2" '+(state[id+'Phase']==='p2'?'selected':'')+'>Extra Urban</option>'+(id==='temperatureEnvironment'?'<option value="mean" '+(state[id+'Phase']==='mean'?'selected':'')+'>Mean</option>':'')+'</select></label>'+regressionSelect(id+'Forecast',state[id+'Forecast'])}
