@@ -103,22 +103,30 @@
   return [['Total Tests',rows.length],['Passed Tests',pass],['Failed Tests',fail],['Unassessed Tests',rows.length-pass-fail],
    ['Pass Rate',pass+fail?fmt(100*pass/(pass+fail),1)+'%':'—','Passed / (Passed + Failed)']];
  }
- function chapterIcon(n){
-  return '<svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="'+chaptersUI[n][2]+'"/></svg>';
+ function mascot(kind,size){
+  const smile='<g fill="#203849" stroke="none"><circle cx="15" cy="22" r="1.7"/><circle cx="25" cy="22" r="1.7"/><ellipse cx="11" cy="25" rx="2.6" ry="1.6" fill="#ff9d9b"/><ellipse cx="29" cy="25" rx="2.6" ry="1.6" fill="#ff9d9b"/></g><path d="M17 26q3 4 6 0" fill="none"/>';
+  const shapes={
+   car:'<path fill="#71c8ff" d="M6 19l4-10q1-3 5-3h10q4 0 5 3l4 10"/><path fill="#e1faff" d="M10 17l3-7h14l3 7Z"/><rect x="6" y="27" width="7" height="9" rx="3" fill="#315573"/><rect x="27" y="27" width="7" height="9" rx="3" fill="#315573"/><rect x="3" y="16" width="34" height="16" rx="7" fill="#6bd7e0"/>'+smile,
+   shield:'<path fill="#6ee3b5" d="M20 2Q28 7 36 8V18Q36 30 20 38Q4 30 4 18V8Q12 7 20 2Z"/><path d="M15 12l4 4 7-7" stroke="white" stroke-width="3" fill="none"/>'+smile,
+   battery:'<rect x="15" y="2" width="10" height="6" rx="2" fill="#ff9f45"/><rect x="7" y="6" width="26" height="31" rx="7" fill="#ffdf72"/><path d="M22 8l-7 7h5l-2 5 8-8h-5Z" fill="#ff8b38" stroke="none"/>'+smile,
+   flask:'<path fill="#e8e4ff" d="M14 5h12v10l10 15q2 6-5 6H9q-7 0-5-6l10-15Z"/><path fill="#ab95f7" stroke="none" d="M13 20q4-3 14 0l7 11q1 3-4 3H10q-5 0-4-3Z"/><path d="M12 5h16"/><circle cx="20" cy="12" r="2" fill="#65d9ce" stroke="none"/>'+smile,
+   crystal:'<circle cx="20" cy="18" r="16" fill="#92dff4"/><path d="M10 32h20l3 5H7Z" fill="#bba7fa"/><path d="M14 8l2 4 4 1-4 2-2 4-2-4-4-2 4-1Z" stroke="none" fill="white"/><path d="M31 2v10m-5-5h10" stroke="#f4ad30" stroke-width="3"/>'+smile,
+   list:'<rect x="6" y="5" width="28" height="32" rx="6" fill="#aadfff"/><rect x="13" y="2" width="14" height="8" rx="3" fill="#ffda75"/><path d="M13 15h14"/>'+smile,
+   pass:'<circle cx="20" cy="20" r="17" fill="#7ae5ad"/><path d="M14 12l4 4 8-7" stroke="#18734c" stroke-width="3" fill="none"/>'+smile,
+   fail:'<circle cx="20" cy="20" r="17" fill="#ff999e"/><path d="M10 15l6 2m8 0 6-2M11 21h5m8 0h5M15 30q5-6 10 0" fill="none"/><path d="M29 22q-6 8 0 9 6-1 0-9" fill="#b9eeff" stroke-width="1"/>',
+   wait:'<circle cx="20" cy="20" r="17" fill="#ffda82"/><path fill="none" d="M16 11a4 4 0 1 1 6 4l-2 2M20 20v.2M12 25h3m10 0h3m-10 5h4"/>',
+   rate:'<path fill="#ccbbff" d="M20 2l6 10 12 3-8 9 1 13-11-6-11 6 1-13-8-9 12-3Z"/>'+smile
+  };
+  return '<svg aria-hidden="true" viewBox="0 0 40 40" width="'+size+'" height="'+size+'" stroke="#254155" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+shapes[kind]+'</svg>';
  }
+ function chapterIcon(n){return mascot(['','car','shield','battery','flask','crystal'][n],22)}
  function section(n,html){
   return '<section class="dashboard-section report-section" role="tabpanel" tabindex="0" aria-labelledby="chapterTab'+n+'" id="reportChapter" data-section="'+n+'"><h2 class="dashboard-section-title"><span class="chapter-emblem">'+chapterIcon(n)+'</span><span>'+esc(chaptersUI[n][1])+'</span></h2>'+html+'</section>';
  }
  function overviewCards(list){
-  const paths=[
-   'M8 5H5v16h14V5h-3 M9 3h6v4H9z M9 12h6 M9 16h6',
-   'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M7 12l3 3 7-7',
-   'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M9 9l6 6 M15 9l-6 6',
-   'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 6v6l4 2',
-   'M5 19L19 5 M9 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0 M20 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0'
-  ];
+  const badges=['list','pass','fail','wait','rate'];
   return '<div class="dashboard-kpis">'+metrics(list).map(([label,v,hint],i)=>
-   '<div class="dashboard-kpi" title="'+esc(hint||label)+'"><div class="metric-symbol"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+paths[i]+'"/></svg></div><span>'+label+'</span><strong>'+v+'</strong></div>').join('')+'</div>';
+   '<div class="dashboard-kpi" title="'+esc(hint||label)+'"><div class="metric-symbol">'+mascot(badges[i],34)+'</div><span>'+label+'</span><strong>'+v+'</strong></div>').join('')+'</div>';
  }
  function sectionsHTML(list){
   const available=state.vehicles.size===1?[1,2,3,4,5]:[1,3,5];
@@ -532,6 +540,15 @@
   }})};rendered=true;
  }
 
+ function pinHeader(){
+  const header=document.querySelector('.workspace-header');
+  if(!header)return;
+  const align=()=>document.documentElement.style.setProperty('--workspace-top',Math.ceil(header.getBoundingClientRect().height)+'px');
+  align();
+  if(window.ResizeObserver)new ResizeObserver(align).observe(header);
+  else window.addEventListener('resize',align);
+ }
+ pinHeader();
  function bind(){
 
   const nav=$('dashboardPanel').querySelector('.chapter-nav');
