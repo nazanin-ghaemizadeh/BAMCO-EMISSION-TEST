@@ -126,20 +126,13 @@
 #backToTop:focus-visible{outline:3px solid #22826b;outline-offset:3px}
 @media print{#backToTop{display:none}}
 
-/* Separate adjacent charts, including nested cycle and grade panels. */
-.report-section > .dashboard-section + .dashboard-card::before,
-.report-section > .environment-charts-grid + .dashboard-card::before,
-.report-section .dashboard-card + .dashboard-card::before,
-.report-section .dashboard-unit-chart + .dashboard-unit-chart::before,
-.report-section > .dashboard-card + .dashboard-section::before,
-.report-section > .dashboard-card + .environment-charts-grid::before {
- content:"";
- display:block;
- height:1px;
- margin:6px 0 20px;
- background:linear-gradient(90deg,transparent,#a7c7bb 12%,#87b3a5 50%,#a7c7bb 88%,transparent);
-}
-
+/* Actual separators are inserted between whole chart cards, never between I and MR or grade stages. */
+.report-section{--chart-separator-space:24px}
+.report-section>.environment-charts-grid,.report-section>.dashboard-grid,.report-section>.dashboard-section{display:contents}
+.report-section .dashboard-card{margin:0;min-width:0}
+.report-section .dashboard-card-head{margin:0 0 12px}
+.report-section .chart-section-divider{height:1px;margin:var(--chart-separator-space) 0;background:linear-gradient(90deg,transparent,#a7c7bb 12%,#87b3a5 50%,#a7c7bb 88%,transparent)}
+@media(max-width:760px){.report-section{--chart-separator-space:18px}}
 .chart-pannable{touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-select:none;cursor:grab}
 .chart-pannable:active{cursor:grabbing}
 .report-section .chart-pannable{scrollbar-width:none}
@@ -365,3 +358,57 @@
 .report-options-footer{padding:15px 24px;background:#fff;box-shadow:0 -4px 14px #173f3b06}
 .report-options-footer .btn.primary{padding:10px 20px}
 @media(max-width:600px){.report-options-head,.report-options-tools,.report-options-footer{padding:12px}.report-options-body{padding:4px 12px 14px}.report-option-card{padding:10px}.report-option-main{grid-template-columns:minmax(0,37%) minmax(0,1fr);gap:10px}.report-chart-toggle{font-size:16px}.report-chart-desc{font-size:12px;margin-left:0}.report-badges{margin-left:0}.report-thumb-media img,.report-thumb-media svg{max-height:95px}.report-thumb-label{font-size:10px}}
+
+/* Large, chapter-based PDF composer. Each option is a vertical checkbox row. */
+#reportOptionsDialog{width:min(1480px,calc(100vw - 32px));height:calc(100vh - 32px);height:calc(100dvh - 32px);max-width:96vw;max-height:96vh;max-height:96dvh;margin:auto;border-radius:20px}
+#reportOptionsDialog .report-options-form{height:100%;max-height:none;min-height:0}
+.report-options-head{padding:18px 26px}
+.report-options-layout{display:grid;grid-template-columns:220px minmax(0,1fr);flex:1;min-height:0;overflow:hidden}
+.report-options-nav{background:#f0f7f3;border-right:1px solid #d5e5dd;overflow:auto;padding:20px 12px}
+.report-nav-title{padding:0 10px 12px;font-size:12px;letter-spacing:1px;color:#789188}
+.report-nav-item{display:flex;align-items:center;gap:9px;width:100%;text-align:left;border:1px solid transparent;border-radius:11px;background:transparent;color:var(--chapter-ink);padding:11px 9px;margin-bottom:8px;cursor:pointer;font-size:15px}
+.report-nav-item svg{flex-shrink:0;width:25px;height:25px}
+.report-nav-item span{flex:1;min-width:0}
+.report-nav-item small{display:block;color:#70867b;font-size:12px;margin-top:3px}
+.report-nav-item i{font-style:normal;font-size:12px;white-space:nowrap;background:#fff9;border:1px solid var(--chapter-border);border-radius:20px;padding:4px 6px}
+.report-nav-item:hover,.report-nav-item.is-active{background:var(--chapter-bg);border-color:var(--chapter-border)}
+.report-nav-item.is-active{box-shadow:inset 3px 0 var(--chapter-ink)}
+#reportOptionsDialog [data-section="1"]{--chapter-bg:#e9f4fc;--chapter-border:#c9e0f0;--chapter-ink:#256580}
+#reportOptionsDialog [data-section="2"]{--chapter-bg:#e4f5ea;--chapter-border:#c5e3d1;--chapter-ink:#15724e}
+#reportOptionsDialog [data-section="3"]{--chapter-bg:#fff3dc;--chapter-border:#ead7b1;--chapter-ink:#996015}
+#reportOptionsDialog [data-section="4"]{--chapter-bg:#f0ecfc;--chapter-border:#dcd4f0;--chapter-ink:#6652a3}
+#reportOptionsDialog [data-section="5"]{--chapter-bg:#e5f6f7;--chapter-border:#c7e4e6;--chapter-ink:#087880}
+.report-options-body{min-height:0;height:100%;padding:16px 22px 24px;overflow:auto;background:#f7faf8}
+.report-options-chapter{margin:0 0 22px;border:1px solid var(--chapter-border);border-radius:15px;background:#fff;overflow:hidden;scroll-margin-top:10px}
+.report-options-chapter h4{margin:0;padding:14px 17px;background:var(--chapter-bg);color:var(--chapter-ink);font-size:19px;border-bottom:1px solid var(--chapter-border)}
+.report-options-chapter h4 small{color:var(--chapter-ink)}
+.report-chapter-cards{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:13px;background:#fbfdfc}
+.report-option-card{margin:0;padding:16px;border:1px solid var(--chapter-border);border-radius:12px}
+.report-option-card:has(.report-chart-check:checked){border-color:var(--chapter-border);box-shadow:inset 3px 0 var(--chapter-ink),0 2px 6px #173f3b07}
+.report-option-card:hover{border-color:var(--chapter-ink)}
+.report-option-header{margin-bottom:13px}
+.report-chart-toggle{color:var(--chapter-ink);font-size:19px}
+#reportOptionsDialog .report-chart-check{accent-color:var(--chapter-ink)}
+.report-chart-desc{margin:5px 0 0 27px}
+.report-option-main{display:grid;grid-template-columns:minmax(0,40%) minmax(0,1fr);align-items:start;gap:18px}
+.report-option-visual{min-width:0}
+.report-thumb{padding:9px;border-color:var(--chapter-border);background:#fff}
+.report-thumb-media{aspect-ratio:1.75}
+.report-thumb-media img,.report-thumb-media svg{max-height:240px}
+.report-thumb-label{font-size:12px;padding:6px 0 2px}
+.report-badges{margin:9px 0 0;gap:6px}
+.report-badge{background:var(--chapter-bg);border-color:var(--chapter-border);color:var(--chapter-ink)}
+.report-option-info{align-self:start;min-width:0}
+.report-option-fields{grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));border:0;padding:0;margin:0;gap:9px}
+.report-option-fields fieldset{padding:10px;background:#fff;border-color:var(--chapter-border)}
+.report-option-fields legend{font-size:14px;color:var(--chapter-ink)}
+.report-option-values{display:grid;grid-template-columns:minmax(0,1fr);gap:5px}
+.report-choice{width:100%;min-height:30px;border:0;border-radius:6px;padding:5px 8px;line-height:1.3}
+.report-choice span{overflow-wrap:anywhere}
+.report-choice:has(input:checked){background:var(--chapter-bg);color:var(--chapter-ink)}
+#reportOptionsDialog .report-choice input{accent-color:var(--chapter-ink)}
+.report-field-all{color:var(--chapter-ink);border-color:var(--chapter-border)}
+.report-no-options{color:#819187;font-size:14px;margin:10px 0}
+.report-option-card.is-disabled{box-shadow:none;background:#f8faf9}
+@media(max-width:1100px){.report-options-layout{grid-template-columns:175px minmax(0,1fr)}.report-options-nav{padding:14px 8px}.report-options-body{padding:12px}.report-option-main{grid-template-columns:minmax(0,35%) minmax(0,1fr);gap:12px}.report-option-fields{grid-template-columns:repeat(auto-fit,minmax(min(100%,135px),1fr))}}
+@media(max-width:800px){#reportOptionsDialog{width:calc(100vw - 12px);max-width:none;height:calc(100dvh - 12px);max-height:calc(100dvh - 12px);border-radius:12px}.report-options-layout{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}.report-options-nav{display:flex;gap:6px;padding:8px;overflow-x:auto;border-right:0;border-bottom:1px solid #d5e5dd}.report-nav-title,.report-nav-item small{display:none}.report-nav-item{flex:0 0 auto;width:auto;padding:7px 8px;margin:0;font-size:13px}.report-nav-item svg{width:20px;height:20px}.report-nav-item i{padding:2px 4px}.report-option-main{grid-template-columns:minmax(0,1fr)}.report-thumb-media{aspect-ratio:2.1}.report-thumb-media img,.report-thumb-media svg{max-height:210px}.report-option-fields{grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr))}.report-chart-toggle{font-size:17px}.report-chapter-cards{padding:8px}.report-option-card{padding:12px}.report-options-head{padding:12px}.report-options-head h3{font-size:21px}}
