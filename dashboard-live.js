@@ -540,15 +540,16 @@
   }})};rendered=true;
  }
 
- function pinHeader(){
-  const header=document.querySelector('.workspace-header');
-  if(!header)return;
-  const align=()=>document.documentElement.style.setProperty('--workspace-top',Math.ceil(header.getBoundingClientRect().height)+'px');
-  align();
-  if(window.ResizeObserver)new ResizeObserver(align).observe(header);
-  else window.addEventListener('resize',align);
+ function bindBackToTop(){
+  const button=document.querySelector('#backToTop');
+  if(!button)return;
+  const sync=()=>{button.hidden=window.scrollY<100};
+  window.addEventListener('scroll',sync,{passive:true});
+  window.addEventListener('pageshow',sync);
+  button.onclick=()=>window.scrollTo({top:0,behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+  sync();
  }
- pinHeader();
+ bindBackToTop();
  function bind(){
 
   const nav=$('dashboardPanel').querySelector('.chapter-nav');
@@ -564,8 +565,6 @@
      active.focus({preventScroll:true});
      const bar=active.parentElement;
      bar.scrollLeft=active.offsetLeft-(bar.clientWidth-active.offsetWidth)/2;
-     const panel=$('reportChapter'),gap=parseFloat(getComputedStyle(bar).top)+bar.offsetHeight+12;
-     if(panel.getBoundingClientRect().top<gap)window.scrollBy(0,panel.getBoundingClientRect().top-gap);
     };
     button.onkeydown=e=>{
      const target={ArrowRight:index+1,ArrowLeft:index-1,Home:0,End:tabs.length-1}[e.key];
