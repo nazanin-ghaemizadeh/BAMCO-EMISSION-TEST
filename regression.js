@@ -1,6 +1,6 @@
 /* Fits use centered/scaled x values and never combine records from different vehicles. */
 (function(root){'use strict';
- const labels={linear:'Linear regression',nonlinear:'Nonlinear regression (quadratic)'};
+ const labels={linear:'Linear regression',nonlinear:'Quadratic regression',logarithmic:'Logarithmic regression',exponential:'Exponential regression'};
  // Two-sided Student t critical value, computed through the regularized beta CDF.
  function logGamma(z){const c=[676.5203681218851,-1259.1392167224028,771.32342877765313,-176.61502916214059,12.507343278686905,-.13857109526572012,9.984369578019572e-6,1.5056327351493116e-7];if(z<.5)return Math.log(Math.PI)-Math.log(Math.sin(Math.PI*z))-logGamma(1-z);z--;let a=.99999999999980993;for(let i=0;i<c.length;i++)a+=c[i]/(z+i+1);const t=z+7.5;return .5*Math.log(2*Math.PI)+(z+.5)*Math.log(t)-t+Math.log(a);}
  function betaFraction(a,b,x){const tiny=1e-300,eps=3e-14;let c=1,d=1-(a+b)*x/(a+1);if(Math.abs(d)<tiny)d=tiny;d=1/d;let h=d;for(let m=1;m<=200;m++){const m2=2*m;let aa=m*(b-m)*x/((a+m2-1)*(a+m2));d=1+aa*d;if(Math.abs(d)<tiny)d=tiny;c=1+aa/c;if(Math.abs(c)<tiny)c=tiny;d=1/d;h*=d*c;aa=-(a+m)*(a+b+m)*x/((a+m2)*(a+m2+1));d=1+aa*d;if(Math.abs(d)<tiny)d=tiny;c=1+aa/c;if(Math.abs(c)<tiny)c=tiny;d=1/d;const delta=d*c;h*=delta;if(Math.abs(delta-1)<eps)break;}return h;}
@@ -9,6 +9,28 @@
  function t975(df){if(tCache.has(df))return tCache.get(df);let low=0,high=16;const cdf=t=>1-.5*beta(df/(df+t*t),df/2,.5);while(cdf(high)<.975)high*=2;for(let i=0;i<70;i++){const mid=(low+high)/2;if(cdf(mid)<.975)low=mid;else high=mid;}const value=(low+high)/2;tCache.set(df,value);return value;}
  function fit(input,method='linear'){
   let points=input.filter(p=>p.x!=null&&p.y!=null&&Number.isFinite(p.x)&&Number.isFinite(p.y));
+  if(method==='logarithmic'||method==='exponential'){
+   const logX=method==='logarithmic',n=points.length;
+   if(points.some(p=>logX?p.x<=0:p.y<=0))return {error:logX?'Requires positive X values.':'Requires positive Y values.',n};
+   const tx=x=>logX?Math.log(x):x,back=y=>logX?y:Math.exp(y);
+   const inner=fit(points.map(p=>({x:tx(p.x),y:logX?p.y:Math.log(p.y)})),'linear');
+   if(inner.error)return inner;
+   const predict=x=>back(inner.predict(tx(x)));
+   const mean=points.reduce((s,p)=>s+p.y,0)/n;
+   const sse=points.reduce((s,p)=>s+(p.y-predict(p.x))**2,0);
+   if(!Number.isFinite(sse))return {error:'Unstable fit.',n};
+   const sst=points.reduce((s,p)=>s+(p.y-mean)**2,0);
+   function predictionInterval(x){
+    if(logX&&x<=0)return {error:'Requires positive X values.'};
+    const band=inner.predictionInterval(tx(x));
+    if(band.error)return band;
+    const lower=back(band.lower),upper=back(band.upper);
+    if(!Number.isFinite(lower)||!Number.isFinite(upper))return {error:'Unstable prediction interval.'};
+    return {...band,lower,upper,estimate:predict(x)};
+   }
+   return {method,n,df:n-2,predict,predictionInterval,r2:sst>0?1-sse/sst:null,
+    min:Math.min(...points.map(p=>p.x)),max:Math.max(...points.map(p=>p.x))};
+  }
   const degree=method==='nonlinear'?2:1,required=degree+1;
   if(points.length<required)return {error:'Requires '+required+' valid points.',n:points.length};
   if(new Set(points.map(p=>p.x)).size<degree+1)return {error:'Requires '+(degree+1)+' distinct x values.',n:points.length};
@@ -47,6 +69,30 @@
   if(method==='nonlinear'&&model.df>0)out.modelP=beta(1-model.r2,model.df/2,1);
   return out;
  }
- const api={fit,labels,analyze};if(typeof module==='object')module.exports=api;root.EmissionRegression=api;
+ // One-step expanding windows, in recorded order. Never discard an inconvenient validation point.
+ function compare(input){
+  const points=input.filter(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)),n=points.length;
+  const count=Math.max(3,Math.ceil(n/5)),scores={},reasons={};
+  if(n<8)return {n,count:0,scores,reasons,best:[]};
+  for(const key of Object.keys(labels)){
+   const full=fit(points,key);
+   if(full.error){reasons[key]=full.error;continue}
+   let sum=0;
+   for(let i=n-count;i<n;i++){
+    const trained=fit(points.slice(0,i),key);
+    if(trained.error){reasons[key]='Insufficient variation in training data.';break}
+    const predicted=trained.predict(points[i].x);
+    sum+=(predicted-points[i].y)**2;
+    if(!Number.isFinite(sum)){reasons[key]='Unstable predictions.';break}
+   }
+   if(!reasons[key])scores[key]=Math.sqrt(sum/count);
+  }
+  const keys=Object.keys(scores),min=Math.min(...Object.values(scores));
+  const tolerance=1e-10*Math.max(...points.map(p=>Math.abs(p.y)),min);
+  const best=keys.length<2?[]:keys.filter(k=>scores[k]-min<=tolerance);
+  return {n,count,scores,reasons,best};
+ }
+ const api={fit,labels,analyze,compare};if(typeof module==='object')module.exports=api;root.EmissionRegression=api;
 })(typeof globalThis==='undefined'?this:globalThis);
+
 
