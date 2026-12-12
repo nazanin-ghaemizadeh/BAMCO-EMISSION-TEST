@@ -263,3 +263,28 @@
 .dashboard-panel .chart-control{display:block;flex:0 0 200px;width:200px;min-width:0;max-width:100%}
 .dashboard-panel .chart-control select:not([multiple]){box-sizing:border-box;width:100%!important;min-width:0!important;max-width:100%!important;height:42px!important;min-height:42px!important;max-height:42px!important}
 @media(max-width:460px){.dashboard-panel .chart-control{flex:0 0 100%;width:100%}}
+
+
+/* Refined statistical verdicts and model comparison cards. */
+.report-section .chart-result-note{display:grid;gap:8px;margin:10px 0 0;padding:0;background:transparent;color:#244a43;font-size:14px;line-height:1.55}
+.report-section .chart-result-card{--result-accent:#94600e;--result-bg:#fffbf3;--result-border:#eee3ca;--result-ink:#805c23;position:relative;min-width:0;padding:12px 15px 12px 17px;border:1px solid var(--result-border);border-radius:11px;background:var(--result-bg);box-shadow:0 2px 6px #173f3b04;overflow:hidden}
+.report-section .chart-result-card::before{content:"";position:absolute;left:0;top:10px;bottom:10px;width:3px;border-radius:0 3px 3px 0;background:var(--result-accent)}
+.report-section .chart-result-card.result-significant{--result-accent:#117850;--result-bg:#f3faf6;--result-border:#d8e9df;--result-ink:#205e45}
+.report-section .chart-result-card.result-nonsignificant{--result-accent:#bb3849;--result-bg:#fdf5f5;--result-border:#f0dce0;--result-ink:#91404e}
+.report-section .chart-result-card.result-pareto{--result-accent:#24678a;--result-bg:#f2f7fb;--result-border:#d8e7f0;--result-ink:#315e7c}
+.report-section .chart-result-verdict{display:flex;align-items:center;gap:9px;color:var(--result-ink);font-weight:400;overflow-wrap:anywhere;min-width:0}
+.report-section .chart-result-verdict svg,.report-section .forecast-heading svg{width:20px;height:20px;flex-shrink:0}
+.report-section .forecast-accuracy{display:grid;gap:9px;margin-top:10px;padding:10px 0 0;border-top:1px solid var(--result-border);font-weight:400}
+.report-section .forecast-heading{display:flex;align-items:center;gap:9px;color:#796021;font-size:14px;font-weight:600;overflow-wrap:anywhere}
+.report-section .forecast-heading.no-winner{color:#805c23}
+.report-section .forecast-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
+.report-section .forecast-metric{display:flex;align-items:baseline;gap:5px;flex-wrap:wrap;min-width:0;padding:8px 10px;background:#ffffffd9;border:1px solid #e0e8e4;border-radius:7px;color:#405b59;font-size:13px;font-weight:400;line-height:1.4;overflow-wrap:anywhere}
+.report-section .forecast-metric .forecast-value{font-variant-numeric:tabular-nums;color:#244a43}
+.report-section .forecast-metric.is-best{background:#e5f5eb;border-color:#bfdec9;color:#176e48}
+.report-section .forecast-metric.is-best .forecast-value{font-weight:700;color:#176e48}
+.report-section .forecast-winner-mark{margin-left:auto;color:#117850;font-weight:700}
+.report-section .forecast-metric.is-unavailable{background:#fbf6eb;border-color:#e9dfc9;color:#805c23}
+.report-section .forecast-metric.is-unavailable .forecast-value{color:#805c23}
+.report-section .forecast-error{font-size:13px;color:#805c23;overflow-wrap:anywhere}
+@media(max-width:900px){.report-section .forecast-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:460px){.report-section .chart-result-card{padding:10px 11px 10px 14px}.report-section .forecast-metric{padding:7px;font-size:12px}}
