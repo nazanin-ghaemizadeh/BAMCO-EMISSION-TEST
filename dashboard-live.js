@@ -181,6 +181,10 @@
   for(const b of bars){running+=b.count;b.cumulative=total?100*running/total:null}
   return {kind:'pareto',bars,total,affected:affected.size};
  }
+ function paretoSummary({total,affected}){
+  if(!total)return 'No exceedances were recorded in the assessed tests.';
+  return total+' exceedance'+(total===1?'':'s')+' across '+affected+' test'+(affected===1?'':'s')+'.';
+ }
  function correlations(list,selection){
   const gases=(selection==='ALL'?ALL:[selection]).map(p=>({
    label:p,values:list.map(r=>phaseValue(r,p))
@@ -219,7 +223,7 @@
   if(!data){
    box.innerHTML='<div class="insight-empty">'+({
     shares:'No tests have both a valid CO₂ result and recorded grade limits.',
-    pareto:'No combined results with an applicable emission limit.',
+    pareto:'No results with an applicable emission limit.',
     matrix:'No correlation available. At least three paired results with variation in both variables are required.'
    })[key]+'</div>';
    return;
@@ -228,7 +232,7 @@
    data.kind==='pareto'?data.bars.map(b=>b.name+' '+b.count+' of '+b.assessed+' above limit'+(b.cumulative==null?'':', cumulative '+percent(b.cumulative))):
    data.cells.flatMap((row,i)=>row.slice(i+1).map(({r,mark,n},j)=>data.labels[i]+' and '+data.labels[i+j+1]+(r==null?' unavailable':' r = '+r.toFixed(2)+', '+n+' observations, '+(mark==='✓'?'significant':'not significant'))));
   canvas.setAttribute('aria-label',titles[key]+'. '+details.join('. '));
-  const minWidth=key==='matrix'?Math.max(640,116+data.labels.length*76):key==='shares'?800:600;
+  const minWidth=key==='matrix'?Math.max(640,116+data.labels.length*76):key==='shares'?800:Math.max(600,164+data.bars.length*100);
   const height=key==='matrix'?148+data.labels.length*44:key==='shares'?148+data.rows.length*106:392;
   let previous=0;
   function paint(){
@@ -305,37 +309,48 @@
     if(i<rows.length-1)line(16,cy+rh/2,width-16,cy+rh/2);
    });
   }else if(data.kind==='pareto'){
-   const {bars,total,affected}=data;
+   const {bars,total}=data;
    const palette=['#c44349','#df882a','#377ea1','#19816a','#705997','#b05376','#998348','#488289'];
-   const left=55,right=width-65,top=103,bottom=height-65,step=(right-left)/bars.length;
+   const left=76,right=width-88,top=40,bottom=height-(print?122:65),step=(right-left)/bars.length;
    const interval=Math.max(1,Math.ceil(bars[0].count/5)),max=interval*5;
-   text(total+' exceedance'+(total===1?'':'s')+' across '+affected+' test'+(affected===1?'':'s'),22,24,17,ink,true,'left');
-   text('Combined results',width-22,24,14,muted,false,'right');
-   text('Exceedances',left,53,14,muted,true,'left');
-   if(total)text('Cumulative share',right,53,14,ink,true,'right');
+   function axisTitle(label,x,angle){
+    ctx.save();ctx.translate(x,(top+bottom)/2);ctx.rotate(angle);
+    text(label,0,0,15,ink,true,'center',bottom-top);
+    ctx.restore();
+   }
+   axisTitle('Exceedances',21,-Math.PI/2);
+   if(total)axisTitle('Cumulative share',width-21,Math.PI/2);
    for(let j=0;j<=5;j++){
     const y=bottom-j*(bottom-top)/5;
     line(left,y,right,y);
     text(interval*j,left-12,y,13,muted,false,'right',42);
     if(total)text(20*j+'%',right+10,y,13,muted,false,'left');
    }
+   line(left,top,left,bottom);
+   if(total)line(right,top,right,bottom);
    const points=[];
    bars.forEach((b,i)=>{
     const x=left+step*(i+.5),w=Math.min(124,step*.5),h=b.count*(bottom-top)/max;
     if(h)rect(x-w/2,bottom-h,w,h,palette[i],Math.min(h/2,5));
-    const labelInside=h>40;
+    const labelInside=h>=30;
     text(b.count,x,bottom-(labelInside?17:h+14),16,labelInside?'#fff':ink,true);
     text(b.name,x,bottom+18,15,ink,true);
     text(b.assessed+' assessed',x,bottom+40,12,muted,false,'center',step-4);
-    if(total)points.push([x,bottom-(bottom-top)*b.cumulative/100,percent(b.cumulative)]);
+    if(total)points.push([x,bottom-(bottom-top)*b.cumulative/100,percent(b.cumulative),bottom-h]);
    });
    points.forEach(([x,y],i)=>{if(i)line(points[i-1][0],points[i-1][1],x,y,ink,2.4)});
-   points.forEach(([x,y,label])=>{
+   points.forEach(([x,y,label,barTop],i)=>{
     dot(x,y,'white',7);dot(x,y,ink,4.7);
-    const w=Math.min(64*unit,step-4);
-    rect(x-w/2,y-31,w,21,'#e6f1ef',5);
-    text(label,x,y-20,13,ink,true,'center',w-5);
+    // Keep an unboxed label clear of both the rising line and the bar's edge.
+    const rise=points[i+1]?y-points[i+1][1]:0;
+    let labelY=y-Math.max(20*unit,11*unit+rise*22*unit/step);
+    if(Math.abs(labelY-barTop)<11*unit)labelY=barTop-12*unit;
+    text(label,x,labelY,14,labelY>barTop?'#fff':ink,true,'center',Math.min(64*unit,step*.5-4));
    });
+   if(print){
+    rect(0,height-52,width,52,'#f2f7f6',8);
+    text(paretoSummary(data),15,height-26,15,'#234843',false,'left',width-30);
+   }
   }else{
    const {labels,cells,gasCount}=data;
    const symbol=(mark,x,y,color)=>{
@@ -483,7 +498,7 @@
    if(!chapter){chapter={number,title:chaptersUI[number][1],groups:[]};chapters.push(chapter)}
    for(const group of groups)chapter.groups.push({...group,subtitle:titles[key]||titles['stage'+group.title.at(-1)]});
   }
-  if(single)add(2,'pareto',[{title:'Combined',insights:list=>[exceedancePareto(list)]}]);
+  if(single)add(2,'pareto',[{title:'',insights:list=>[exceedancePareto(list)]}]);
   if(single)add(2,'cycles',ALL.map(p=>({title:p,plots:[{label:'Merged cycles',run:(r,list)=>r.thinBars('cycle',list,p)}]})));
   add(3,'mass',[{title:'CO₂ per kg',plots:versions(m=>({
    options:{massForecast:m},run:(r,list)=>r.drawMass(r.chronological(list))
@@ -1014,7 +1029,7 @@
  function chronological(list){return list.slice().sort((a,b)=>a.date.localeCompare(b.date,'en')||a.id.localeCompare(b.id,'en'))}
  function fitNote(id,notes){
   if(frame){if(!frame.id||id===frame.id)frame.notes=notes;return}
-  if(!$(id))return;const box=$(id).closest('.chart-box');
+  if(!$(id))return;const box=$(id).closest('.chart-box, .insight-frame');
   const note=document.createElement('div');
   note.style.cssText='white-space:pre-line;font-size:13px;line-height:1.75;padding:10px;color:#234843;background:#f2f7f6;border-radius:8px;margin-top:8px';
   note.innerHTML=notes.map(line=>esc(line).replace(/^([✓✕]) /,(_,mark)=>
@@ -1126,7 +1141,9 @@
   clearCharts();
   if(state.chapter===1)return;
   if(state.chapter===2){
-   showInsight('pareto',exceedancePareto(list));
+   const pareto=exceedancePareto(list);
+   showInsight('pareto',pareto);
+   if(pareto)fitNote('insight-pareto',[paretoSummary(pareto)]);
    thinBars('groupedCycles',list,state.phasePollutant);
    return;
   }
