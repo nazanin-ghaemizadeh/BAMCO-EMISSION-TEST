@@ -79,7 +79,7 @@
  function resultIcon(key){
   return '<span role="img" aria-label="'+key+'" title="'+key+'" style="display:inline-block;width:28px;height:28px;vertical-align:middle;line-height:0">'+resultIcons[key].replace('<svg ','<svg width="28" height="28" ')+'</span>';
  }
- const pageSize=5;
+ const pageSize=6;
  function bindCompliancePages(){
   const pager=$('compliancePages');
   if(!pager?.querySelector)return;
@@ -93,7 +93,7 @@
    prev.disabled=!page;
    next.disabled=end===rows.length;
    status.textContent=(start+1)+'–'+end+' of '+rows.length;
-   if(table.getBoundingClientRect().top<0)table.scrollIntoView({block:'start'});
+   table.style.marginBottom='calc('+ (pageSize-end+start)+' * (var(--test-height) + 5px))';
   }
   prev.onclick=()=>show(page-1);
   next.onclick=()=>show(page+1);
@@ -103,16 +103,15 @@
   const rows=list.map((r,index)=>{
    const verdict=window.EmissionRegisterMath?.result(r);
    const key=verdict==='Pass'||verdict==='Fail'?verdict:'Unknown';
-   return '<tr'+(index>=pageSize?' hidden':'')+'><th scope="row" style="text-align:left;padding-right:20px;color:#000">'+esc(r.id)+'</th>'+
-    '<td style="white-space:nowrap;min-width:0;text-align:left;padding:9px 23px 9px 4px">'+esc(r.date||'—')+'</td>'+
-    '<td style="min-width:58px;text-align:center;padding:4px 65px 4px 12px">'+resultIcon(key)+'</td>'+
+   return '<tr'+(index>=pageSize?' hidden':'')+'><th scope="row" title="'+esc(r.id)+'">'+esc(r.id)+'</th>'+
+    '<td>'+esc(r.date||'—')+'</td>'+
+    '<td>'+resultIcon(key)+'</td>'+
     data.rows[index].map(distanceCell).join('')+'</tr>';
   }).join('');
-  return '<article class="dashboard-card wide"><div class="dashboard-card-head"><h3>'+esc(titles.limits)+'</h3></div><div class="dashboard-heatmap"><table id="complianceTable"><thead><tr><th colspan="3" aria-hidden="true"></th>'+
+  return '<article class="dashboard-card wide"><div class="dashboard-card-head"><h3>'+esc(titles.limits)+'</h3></div><div class="dashboard-heatmap"><table id="complianceTable" class="'+(data.headers.includes('Per test')?'mixed-limits':'')+'"><colgroup><col style="width:240px"><col style="width:105px"><col style="width:90px"><col span="4"></colgroup><thead><tr><th colspan="3" aria-hidden="true"></th>'+
    GAS.map(p=>'<th scope="col" style="color:#696969;text-align:center">'+p+' (g/km)</th>').join('')+
    '</tr><tr class="limit-band">'+
-   '<th scope="col" style="color:#696969;width:1%;text-align:left;padding-right:20px">Test ID</th><th scope="col" style="color:#696969;width:1%;text-align:left;padding-left:4px;padding-right:23px">Test Date</th>'+
-   '<th scope="col" style="color:#696969;width:1%;text-align:center;padding:8px 65px 8px 12px">Result</th>'+
+   '<th scope="col">Test ID</th><th scope="col">Test Date</th><th scope="col">Result</th>'+
    data.headers.map(h=>'<th title="Legal limit">'+h+'</th>').join('')+
    '</tr></thead><tbody>'+rows+'</tbody></table><div class="delta-key"><span>More than 20% below</span><span>Within 20% below or at limit</span><span>Above limit</span><span>No result / limit</span></div></div>'+
    '<div class="compliance-footer">'+
