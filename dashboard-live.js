@@ -235,11 +235,15 @@
  const solarYear=r=>String(r.date||'').trim().match(/^([0-9]{4})(?:[/-]|$)/)?.[1]||null;
  const yearPalette=['#397fb5','#16765f','#d28743','#936db0','#c45d70','#329b94','#8c7b31','#60758a'];
  function yearKeys(list){return [...new Set(list.map(solarYear).filter(Boolean))].sort()}
+ function insightTest(r,pollutants){
+  return {id:r.id,date:r.date,model:r.model,category:r.category,mileage:r.mileage,result:window.EmissionRegisterMath?.result(r)||'Unknown',
+   readings:pollutants.map(p=>({p,value:phaseValue(r,p),limit:limitValue(r,p),unit:UNIT[p]}))};
+ }
  function tradeData(list,xp='NMHC',yp='NOx'){
   const years=yearKeys(list);
   const points=list.flatMap(r=>{
    const year=solarYear(r),x=phaseValue(r,xp),y=phaseValue(r,yp);
-   return year&&Number.isFinite(x)&&Number.isFinite(y)?[{year,x,y,lx:limitValue(r,xp),ly:limitValue(r,yp)}]:[];
+   return year&&Number.isFinite(x)&&Number.isFinite(y)?[{year,x,y,lx:limitValue(r,xp),ly:limitValue(r,yp),test:insightTest(r,[...new Set([xp,yp])])}]:[];
   });
   if(!points.length)return null;
   const assessed=points.filter(p=>p.lx>0&&p.ly>0),both=assessed.filter(p=>p.x>p.lx&&p.y>p.ly).length;
@@ -254,14 +258,15 @@
  function yearBoxData(list,selection='ALL'){
   const years=yearKeys(list),boxes=[],pollutants=selection==='ALL'?GAS:[selection];
   for(const [pi,p] of pollutants.entries())for(const [yi,year] of years.entries()){
-   const values=list.filter(r=>solarYear(r)===year).flatMap(r=>{
+   const records=list.filter(r=>solarYear(r)===year).flatMap(r=>{
     const v=phaseValue(r,p),lim=limitValue(r,p);
-    return Number.isFinite(v)&&lim>0?[100*v/lim]:[];
-   }).sort((a,b)=>a-b);
+    return Number.isFinite(v)&&lim>0?[{v:100*v/lim,test:insightTest(r,[p])}]:[];
+   }).sort((a,b)=>a.v-b.v);
+   const values=records.map(r=>r.v);
    if(!values.length)continue;
    const q1=quantile(values,.25),med=quantile(values,.5),q3=quantile(values,.75),iqr=q3-q1;
    const low=values.find(v=>v>=q1-1.5*iqr),high=values.slice().reverse().find(v=>v<=q3+1.5*iqr);
-   boxes.push({p,pi,yi,year,n:values.length,q1,med,q3,low,high,outliers:values.filter(v=>v<low||v>high)});
+   boxes.push({p,pi,yi,year,n:values.length,q1,med,q3,low,high,records,outliers:records.filter(r=>r.v<low||r.v>high)});
   }
   return boxes.length?{kind:'yearBox',years,boxes,pollutants}:null;
  }
@@ -276,7 +281,7 @@
  function distributionRows(list,p){
   return list.slice().sort((a,b)=>a.date.localeCompare(b.date,'en')||a.id.localeCompare(b.id,'en')).map((r,i)=>{
    const actual=phaseValue(r,p),limit=limitValue(r,p);
-   return {i:i+1,v:Number.isFinite(actual)?actual:null,limit:limit>0?limit:null};
+   return {i:i+1,v:Number.isFinite(actual)?actual:null,limit:limit>0?limit:null,test:insightTest(r,[p])};
   });
  }
  function commonSpec(rows){
@@ -309,10 +314,10 @@
   const step=limit!=null&&limit/4>=nice*.65&&limit/4<=nice*1.5?limit/4:nice;
   const origin=limit??0,start=origin+Math.floor((min-origin)/step+1e-10)*step;
   const count=Math.max(1,Math.ceil((max-start)/step-1e-10));
-  const bins=Array.from({length:count},(_,i)=>({lo:start+i*step,hi:start+(i+1)*step,ok:0,over:0,unknown:0}));
+  const bins=Array.from({length:count},(_,i)=>({lo:start+i*step,hi:start+(i+1)*step,ok:0,over:0,unknown:0,records:{ok:[],over:[],unknown:[]}}));
   rows.forEach(r=>{
    const i=Math.max(0,Math.min(count-1,Math.floor((r.v-start)/step+1e-10)));
-   const key=r.limit==null?'unknown':r.v>r.limit?'over':'ok';bins[i][key]++;
+   const key=r.limit==null?'unknown':r.v>r.limit?'over':'ok';bins[i][key]++;bins[i].records[key].push(r.test);
   });
   const total=b=>b.ok+b.over+b.unknown;
   const modal=bins.reduce((a,b)=>total(b)>total(a)?b:a);
@@ -320,7 +325,7 @@
  }
  function imrData(list,p){
   const rows=distributionRows(list,p),valid=rows.filter(r=>r.v!=null);
-  const ranges=rows.map((r,i)=>({i:r.i,v:i>0&&r.v!=null&&rows[i-1].v!=null?Math.abs(r.v-rows[i-1].v):null}));
+  const ranges=rows.map((r,i)=>({i:r.i,v:i>0&&r.v!=null&&rows[i-1].v!=null?Math.abs(r.v-rows[i-1].v):null,tests:i>0?[rows[i-1].test,r.test]:[]}));
   const observed=ranges.filter(r=>r.v!=null);
   if(valid.length<3||observed.length<2)return null;
   const center=meanOf(valid.map(r=>r.v)),mr=meanOf(observed.map(r=>r.v)),sigma=mr/1.128;
@@ -375,6 +380,62 @@
    (controls?'<div class="dashboard-card-actions">'+controls+'</div>':'')+
    '</div><div class="insight-frame"><canvas role="img" aria-label="'+titles[key]+'" id="insight-'+key+'"></canvas>'+(key==='matrix'?matrixLegend():'')+'</div></article>';
  }
+
+ function inspectHits(title,targets,trigger){
+  document.getElementById('insightDetailsDialog')?.remove();
+  const dialog=document.createElement('dialog');dialog.id='insightDetailsDialog';
+  dialog.setAttribute('aria-labelledby','insightDetailsTitle');
+  const el=(tag,cls,content)=>{const node=document.createElement(tag);if(cls)node.className=cls;if(content!=null)node.textContent=content;return node};
+  const head=el('div','insight-details-head'),heading=el('h3','',title);heading.id='insightDetailsTitle';
+  const close=el('button','btn','Close');close.type='button';close.onclick=()=>dialog.close();head.append(heading,close);dialog.append(head);
+  const main=el('div','insight-details-body');
+  const info=[...new Set(targets.map(t=>t.label).filter(Boolean))];
+  if(info.length)main.append(el('div','insight-details-context',info.join(' · ')));
+  const tests=[...new Map(targets.flatMap(t=>t.tests).filter(Boolean).map(t=>[t.id+'|'+t.date,t])).values()];
+  main.append(el('div','insight-details-count',tests.length+' test'+(tests.length===1?'':'s')));
+  const number=v=>v==null?'—':String(+Number(v).toPrecision(8));
+  for(const t of tests){
+   const item=el('article','insight-test-card');
+   const titleRow=el('div','insight-test-title');titleRow.append(el('strong','',t.id||'—'),el('span','insight-test-status '+(t.result==='Pass'?'pass':t.result==='Fail'?'fail':'unknown'),t.result));item.append(titleRow);
+   item.append(el('div','insight-test-meta',[t.date,t.model,t.category,t.mileage!=null?number(t.mileage)+' km':null].filter(Boolean).join(' · ')));
+   const table=el('table','insight-test-readings'),thead=el('thead'),header=el('tr');
+   ['Pollutant','Result','Limit','Compliance'].forEach(v=>header.append(el('th','',v)));thead.append(header);table.append(thead);
+   const tbody=el('tbody');for(const m of t.readings){
+    const tr=el('tr'),status=m.value==null||!(m.limit>0)?'—':m.value>m.limit?'Above limit':'At / below limit';
+    [m.p,number(m.value)+' '+m.unit,m.limit>0?number(m.limit)+' '+m.unit:'—',status].forEach((v,i)=>tr.append(el('td',i===3&&status!=='—'?(status==='Above limit'?'fail':'pass'):'',v)));tbody.append(tr);
+   }table.append(tbody);item.append(table);main.append(item);
+  }
+  dialog.append(main);document.body.append(dialog);
+  dialog.addEventListener('close',()=>{dialog.remove();if(trigger?.isConnected)trigger.focus({preventScroll:true})},{once:true});
+  dialog.addEventListener('click',e=>{if(e.target===dialog){const b=dialog.getBoundingClientRect();if(e.clientX<b.left||e.clientX>b.right||e.clientY<b.top||e.clientY>b.bottom)dialog.close()}});
+  dialog.showModal();
+ }
+ function bindInsightHits(canvas,box,targets,title){
+  let start=null,selected=0;
+  canvas.tabIndex=0;
+  canvas.setAttribute('aria-description','Select a point or bar for test details. Use arrow keys and Enter when focused.');
+  function pick(e){
+   const rect=canvas.getBoundingClientRect();
+   const x=(e.clientX-rect.left)*parseFloat(canvas.style.width)/rect.width,y=(e.clientY-rect.top)*parseFloat(canvas.style.height)/rect.height;
+   const pts=targets.filter(t=>t.type==='point'&&Math.hypot(x-t.x,y-t.y)<=t.radius);
+   if(pts.length){
+    const min=Math.min(...pts.map(t=>Math.hypot(x-t.x,y-t.y)));
+    return pts.filter(t=>Math.hypot(x-t.x,y-t.y)<=min+2);
+   }
+   return targets.filter(t=>t.type==='rect'&&x>=t.x&&x<=t.x+t.w&&y>=t.y&&y<=t.y+t.h).slice(-1);
+  }
+  const down=e=>{start={x:e.clientX,y:e.clientY}};
+  const click=e=>{if(start&&Math.hypot(e.clientX-start.x,e.clientY-start.y)>8){start=null;return}start=null;const hits=pick(e);if(hits.length)inspectHits(title,hits,canvas)};
+  const move=e=>{if(e.pointerType==='mouse'&&e.buttons===0)canvas.style.cursor=pick(e).length?'pointer':''};
+  const key=e=>{
+   if(!targets.length)return;
+   if(['ArrowRight','ArrowDown','ArrowLeft','ArrowUp'].includes(e.key)){e.preventDefault();selected=(selected+(e.key==='ArrowRight'||e.key==='ArrowDown'?1:-1)+targets.length)%targets.length;canvas.setAttribute('aria-description',(targets[selected].label||'Test detail')+'; press Enter to inspect');}
+   if(e.key==='Enter'||e.key===' '){e.preventDefault();inspectHits(title,[targets[selected]],canvas)}
+  };
+  box.addEventListener('pointerdown',down,true);box.addEventListener('click',click);box.addEventListener('pointermove',move);canvas.addEventListener('keydown',key);
+  return ()=>{box.removeEventListener('pointerdown',down,true);box.removeEventListener('click',click);box.removeEventListener('pointermove',move);canvas.removeEventListener('keydown',key);document.getElementById('insightDetailsDialog')?.remove()};
+ }
+
  function showInsight(key,data,stage=null){
   const id='insight-'+key+(stage||''),canvas=$(id),box=canvas.parentElement;
   if(!data){
@@ -392,31 +453,34 @@
    data.cells.flatMap((row,i)=>row.slice(i+1).map(({r,mark,n},j)=>data.labels[i]+' and '+data.labels[i+j+1]+(r==null?' unavailable':' r = '+r.toFixed(2)+', '+n+' observations, '+(mark==='✓'?'significant':'not significant'))));
   canvas.setAttribute('aria-label',titles[key]+(stage?' Stage '+stage:'')+'. '+details.join('. '));
   const minWidth=distribution?(key==='imr'?760:500):annual?Math.max(500,key==='yearBox'?130+data.years.length*104:140+data.years.length*65):key==='matrix'?132+data.labels.length*76:key==='shares'?800:Math.max(600,164+data.bars.length*100);
-  const height=distribution?(key==='imr'?590:380):annual?380+Math.max(0,Math.ceil(data.years.length/4)-1)*24:key==='matrix'?64+data.labels.length*44:key==='shares'?148+data.rows.length*106:392;
+  const height=distribution?(key==='imr'?650:440):annual?440+Math.max(0,Math.ceil((data.years.length+1)/4)-1)*24:key==='matrix'?64+data.labels.length*44:key==='shares'?148+data.rows.length*106:392;
+  const interactive=annual||distribution,targets=[];
   let previous=0;
   function paint(){
    const width=Math.max(minWidth,box.clientWidth-2);
    if(previous===width)return;
    previous=width;
-   const ratio=Math.min(2,Math.max(1.5,window.devicePixelRatio||1));
+   const ratio=interactive?Math.min(3,Math.max(2,window.devicePixelRatio||1)):Math.min(2,Math.max(1.5,window.devicePixelRatio||1));
    canvas.width=Math.round(width*ratio);canvas.height=Math.round(height*ratio);
    canvas.style.width=width+'px';canvas.style.height=height+'px';
    const ctx=canvas.getContext('2d');
-   ctx.scale(ratio,ratio);
-   paintInsight(ctx,data,width,height,false);
+   ctx.scale(canvas.width/width,canvas.height/height);
+   targets.length=0;paintInsight(ctx,data,width,height,false,interactive?targets:null);
   }
   paint();
+  if(interactive)charts.push({destroy:bindInsightHits(canvas,box,targets,titles[key])});
   if(window.ResizeObserver){
    const observer=new ResizeObserver(paint);
    observer.observe(box);charts.push({destroy:()=>observer.disconnect()});
   }
  }
- function paintInsight(ctx,data,width,height,print){
+ function paintInsight(ctx,data,width,height,print,targets=null){
   ctx.save();
   const ink='#163d3c',muted='#516c6a',light='#e1ebe7',teal='#16765f';
-  const unit=print?1.18:1;
+  const interactive=data.kind==='trade'||data.kind==='yearBox'||distributionKeys.includes(data.kind);
+  const unit=print?1.18:interactive?1.1:1;
   const text=(s,x,y,sz=14,color=ink,bold=false,align='center',max=width)=>{
-   ctx.font=(bold?'bold ':'')+(sz*unit)+'px '+(print?'Arial, sans-serif':'"Times New Roman", serif');
+   ctx.font=(bold?'bold ':'')+(sz*unit)+'px '+(print||interactive?'Arial, sans-serif':'"Times New Roman", serif');
    ctx.textAlign=align;ctx.textBaseline='middle';ctx.fillStyle=color;
    ctx.fillText(String(s),x,y,max);
   };
@@ -429,6 +493,25 @@
    ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x2,y2);ctx.strokeStyle=c;ctx.lineWidth=w;ctx.stroke();
   };
   const dot=(x,y,color,r=5)=>{ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fillStyle=color;ctx.fill()};
+  const pointHit=(x,y,tests,label)=>targets?.push({type:'point',x,y,radius:12*unit,tests,label});
+  const rectHit=(x,y,w,h,tests,label)=>targets?.push({type:'rect',x,y,w,h,tests,label});
+  function bottomLegend(items,left,right){
+   const perRow=Math.min(4,Math.max(1,Math.floor((right-left)/(130*unit))));
+   const rows=Math.ceil(items.length/perRow),rowHeight=24*unit;
+   for(let i=0;i<rows;i++){
+    const row=items.slice(i*perRow,(i+1)*perRow);
+    const widths=row.map(([label])=>{ctx.font=(12*unit)+'px Arial, sans-serif';return ctx.measureText(label).width+44*unit});
+    let x=(left+right-widths.reduce((a,b)=>a+b,0))/2;
+    const y=height-14*unit-(rows-1-i)*rowHeight;
+    row.forEach(([label,c,pattern],j)=>{
+     if(pattern==='dot'){dot(x+8*unit,y,c,4*unit)}
+     else if(pattern==='box'){rect(x,y-5*unit,18*unit,10*unit,c)}
+     else{ctx.save();if(Array.isArray(pattern))ctx.setLineDash(pattern.map(v=>v*unit));line(x,y,x+19*unit,y,c,2*unit);ctx.restore()}
+     text(label,x+24*unit,y,12,ink,false,'left');x+=widths[j];
+    });
+   }
+   return rows*rowHeight;
+  }
 
 
   if(distributionKeys.includes(data.kind)){
@@ -442,13 +525,7 @@
     return {lo:Math.floor(lo/step+1e-10)*step,hi:Math.ceil(hi/step-1e-10)*step,step};
    };
    function dashed(x1,y1,x2,y2,c,pattern=[6,4]){ctx.save();ctx.setLineDash(pattern.map(v=>v*unit));line(x1,y1,x2,y2,c,1.8*unit);ctx.restore()}
-   function legend(items){
-    const w=(right-left)/items.length;
-    items.forEach(([label,c,pattern],i)=>{const x=left+i*w,y=19*unit;
-     if(pattern)dashed(x,y,x+19*unit,y,c,pattern);else line(x,y,x+19*unit,y,c,3*unit);
-     text(label,x+24*unit,y,12,ink,false,'left',w-26*unit);
-    });
-   }
+   const legend=items=>bottomLegend(items,left,right);
    function axisLabel(label,x,y){ctx.save();ctx.translate(x,y);ctx.rotate(-Math.PI/2);text(label,0,0,13,ink,true);ctx.restore()}
    function yAxis(values,top,bottom,label,integer=false){
     const b=span(values),Y=v=>bottom-(v-b.lo)/(b.hi-b.lo)*(bottom-top);
@@ -461,14 +538,14 @@
     return Y;
    }
    if(d.kind==='histogram'){
-    const top=46*unit,bottom=height-48*unit;
-    legend([['At / below limit',green],['Above limit',red],['No limit',grey]]);
+    const legendHeight=legend([['At / below limit',green,'box'],['Above limit',red,'box'],['No limit',grey,'box'],...(d.limit!=null?[['Legal limit',red,[6,4]]]:[])]);
+    const top=25*unit,bottom=height-48*unit-legendHeight;
     const total=b=>b.ok+b.over+b.unknown;
     const Y=yAxis([0,...d.bins.map(total)],top,bottom,'Tests',true);
     const low=d.bins[0].lo,high=d.bins.at(-1).hi,X=v=>left+(v-low)/(high-low)*(right-left);
     d.bins.forEach(b=>{
      let base=0;for(const [key,c] of [['ok',green],['over',red],['unknown',grey]]){
-      const size=b[key];if(size)rect(X(b.lo)+1,Y(base+size),Math.max(1,X(b.hi)-X(b.lo)-2),Y(base)-Y(base+size),c);base+=size;
+      const size=b[key];if(size){const x=X(b.lo)+1,y=Y(base+size),w=Math.max(1,X(b.hi)-X(b.lo)-2),h=Y(base)-y;rect(x,y,w,h,c);rectHit(x,y,w,h,b.records[key],p+' · '+val(b.lo)+' – '+val(b.hi)+' '+measure+' · '+({ok:'At / below limit',over:'Above limit',unknown:'No limit'})[key]);}base+=size;
      }
     });
     const skip=Math.max(1,Math.ceil(d.bins.length/6));
@@ -490,12 +567,12 @@
      rows.forEach(r=>{
       if(r.v==null){prev=null;return}
       if(prev)line(X(prev.i),Y(prev.v),X(r.i),Y(r.v),green,1.6*unit);
-      dot(X(r.i),Y(r.v),outside?.(r.v)?red:green,(outside?.(r.v)?4.5:2.6)*unit);prev=r;
+      dot(X(r.i),Y(r.v),outside?.(r.v)?red:green,(outside?.(r.v)?4.5:3.1)*unit);pointHit(X(r.i),Y(r.v),r.tests||[r.test],(r.tests?'Moving range':'Test '+r.i)+' · '+p+': '+val(r.v)+' '+measure);prev=r;
      });
     }
     if(d.kind==='change'){
-     const top=46*unit,bottom=height-48*unit;
-     legend([[p,green],['Segment means',orange],['Legal limit',red,[6,4]]]);
+     const legendHeight=legend([[p,green],...(d.split!=null?[['Segment means',orange]]:[]),...(d.limit!=null?[['Legal limit',red,[6,4]]]:[])]);
+     const top=25*unit,bottom=height-48*unit-legendHeight;
      const Y=yAxis([...d.rows.filter(r=>r.v!=null).map(r=>r.v),d.limit??0],top,bottom,p+' ('+measure+')');
      if(d.limit!=null)dashed(left,Y(d.limit),right,Y(d.limit),red);
      series(d.rows,Y);
@@ -505,8 +582,8 @@
      }
      ticks(bottom,true);
     }else{
-     const top=50*unit,firstBottom=height*.43,secondTop=height*.51,secondBottom=height-48*unit;
-     legend([['Center line',blue],['Control limits',orange,[2,3]],['Legal limit (I)',red,[6,4]],['Outside control',red]]);
+     const legendHeight=legend([['Center line',blue],['Control limits',orange,[2,3]],...(d.limit!=null?[['Legal limit (I)',red,[6,4]]]:[]),['Outside control',red,'dot']]);
+     const top=25*unit,firstBottom=height*.40,secondTop=height*.49,secondBottom=height-48*unit-legendHeight;
      const Y=yAxis([...d.rows.filter(r=>r.v!=null).map(r=>r.v),d.upper,d.lower,d.limit??0],top,firstBottom,'I: '+p+' ('+measure+')');
      const M=yAxis([...d.ranges.filter(r=>r.v!=null).map(r=>r.v),d.mrUpper,0],secondTop,secondBottom,'MR: |Change| ('+measure+')');
      line(left,Y(d.center),right,Y(d.center),blue,2*unit);
@@ -522,19 +599,18 @@
 
   if(data.kind==='trade'||data.kind==='yearBox'){
    const trade=data.kind==='trade',years=data.years,red='#b94754';
-   const left=77*unit,right=width-24*unit,top=(43+Math.max(0,Math.ceil(years.length/4)-1)*24)*unit,bottom=height-48*unit;
+   const left=77*unit,right=width-24*unit,top=25*unit;
    const color=i=>yearPalette[i%yearPalette.length];
-   years.forEach((yr,i)=>{
-    const x=left+(i%4)*(right-left)/4,y=(19+Math.floor(i/4)*24)*unit;
-    dot(x+5*unit,y,color(i),4*unit);text(yr,x+15*unit,y,13,ink,true,'left');
-   });
+   const limitLabel=trade?[data.lx!=null?data.xp+' limit':null,data.ly!=null?data.yp+' limit':null].filter(Boolean).join(' / '):'100% limit';
+   const legendHeight=bottomLegend([...years.map((yr,i)=>[yr,color(i),trade?'dot':'box']),...(limitLabel?[[limitLabel,red,[6,4]]]:[])],left,right);
+   const bottom=height-48*unit-legendHeight;
    const bounds=(values,minimum=0)=>{
     let lo=Math.min(0,...values),hi=Math.max(minimum,...values);
     if(!(hi>lo))hi=lo+1;
     const raw=(hi-lo)/5,power=10**Math.floor(Math.log10(raw)),step=[1,2,2.5,5,10].find(v=>v*power>=raw)*power;
     return {lo:Math.floor(lo/step)*step,hi:Math.ceil(hi/step)*step,step};
    };
-   const yValues=trade?data.points.map(p=>p.y).concat(data.ly??[]):data.boxes.flatMap(b=>[b.low,b.high,...b.outliers]);
+   const yValues=trade?data.points.map(p=>p.y).concat(data.ly??[]):data.boxes.flatMap(b=>[b.low,b.high,...b.outliers.map(r=>r.v)]);
    const axisNumber=v=>String(+v.toPrecision(5));
    const yb=bounds(yValues,trade?0:100),Y=v=>bottom-(v-yb.lo)/(yb.hi-yb.lo)*(bottom-top);
    const xb=trade?bounds(data.points.map(p=>p.x).concat(data.lx??[])):null;
@@ -553,14 +629,9 @@
     text(data.xp+' ('+UNIT[data.xp]+')',(left+right)/2,bottom+34*unit,13,ink,true);
     if(data.lx!=null)dashed(X(data.lx),top,X(data.lx),bottom);
     if(data.ly!=null)dashed(left,Y(data.ly),right,Y(data.ly));
-    if(data.lx!=null||data.ly!=null){
-     const x=right-8*unit,y=top-9*unit;
-     text('– – '+[data.lx!=null?data.xp+' limit':null,data.ly!=null?data.yp+' limit':null].filter(Boolean).join(' / '),x,y,11,red,true,'right',right-left);
-    }
-    data.points.forEach(p=>{ctx.globalAlpha=.78;dot(X(p.x),Y(p.y),color(years.indexOf(p.year)),3.8*unit);ctx.globalAlpha=1});
+    data.points.forEach(p=>{ctx.globalAlpha=.85;dot(X(p.x),Y(p.y),color(years.indexOf(p.year)),4*unit);ctx.globalAlpha=1;pointHit(X(p.x),Y(p.y),[p.test],p.year+' · '+p.test.id)});
    }else{
     dashed(left,Y(100),right,Y(100));
-    text('100% limit',right-4*unit,Y(100)-10*unit,12,red,true,'right');
     const group=(right-left)/data.pollutants.length,slot=group/(years.length+1),bw=Math.min(40*unit,slot*.68);
     data.pollutants.forEach((p,pi)=>text(p,left+(pi+.5)*group,bottom+19*unit,13,ink,true));
     data.boxes.forEach(b=>{
@@ -572,7 +643,8 @@
      rect(x-bw/2,upper,bw,Math.max(1,lower-upper),c+'30');
      ctx.strokeStyle=c;ctx.lineWidth=1.3*unit;ctx.strokeRect(x-bw/2,upper,bw,Math.max(1,lower-upper));
      line(x-bw/2,Y(b.med),x+bw/2,Y(b.med),c,2*unit);
-     b.outliers.forEach(v=>dot(x,Y(v),c,2.8*unit));
+     rectHit(x-bw/2-5*unit,Y(b.high)-6*unit,bw+10*unit,Math.max(12*unit,Y(b.low)-Y(b.high)+12*unit),b.records.map(r=>r.test),b.p+' · '+b.year+' · '+b.n+' tests · Median '+percent(b.med));
+     b.outliers.forEach(r=>{dot(x,Y(r.v),c,3.4*unit);pointHit(x,Y(r.v),[r.test],b.p+' · '+b.year+' · '+percent(r.v))});
     });
    }
    ctx.restore();return;
