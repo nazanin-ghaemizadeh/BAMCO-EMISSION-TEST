@@ -208,3 +208,23 @@
 .report-section .insight-frame{min-width:0;max-width:100%;overflow-x:auto;border:1px solid #dce8e1;border-radius:15px;background:#fff;box-shadow:0 6px 15px #173f3b08;scrollbar-width:thin;scrollbar-color:#77aa9c #edf5f2}
 .report-section .insight-frame canvas{display:block;max-width:none}
 .insight-empty{padding:34px 20px;text-align:center;color:#506960;font-size:15px}
+
+
+/* Read-only chart drill-down; same visual language as the emission register. */
+#insightDetailsDialog{width:min(720px,calc(100vw - 28px));max-height:min(80vh,760px);max-height:min(80dvh,760px);padding:0;border:1px solid #dce8e1;border-radius:16px;background:#fff;color:#244a43;box-shadow:0 20px 70px #173f3b38;overflow:auto;box-sizing:border-box;font:14px Arial,sans-serif}
+#insightDetailsDialog::backdrop{background:#102e3b80}
+.insight-details-head{position:sticky;top:0;display:flex;align-items:center;justify-content:space-between;gap:14px;padding:15px 20px;background:#fff;border-bottom:1px solid #dce8e1;z-index:2}
+.insight-details-head h3{margin:0;font-size:18px}
+.insight-details-body{padding:16px 20px 20px;display:grid;gap:12px}
+.insight-details-context{font-weight:600;line-height:1.55;overflow-wrap:anywhere}
+.insight-details-count,.insight-test-meta{color:#60756b;font-size:12px;line-height:1.5}
+.insight-test-card{border:1px solid #dce8e1;border-radius:12px;padding:12px;min-width:0;overflow-x:auto;background:#fff}
+.insight-test-title{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:5px}
+.insight-test-status{padding:4px 8px;border-radius:6px;font-weight:600;font-size:12px}
+.insight-test-status.pass{background:#e5f4ec;color:#16765f}.insight-test-status.fail{background:#fbecee;color:#bb3849}.insight-test-status.unknown{background:#eef1f0;color:#60756b}
+.insight-test-readings{border-collapse:collapse;width:100%;margin-top:10px;font-size:13px;text-align:left}
+.insight-test-readings th,.insight-test-readings td{padding:7px 8px;border-bottom:1px solid #e7eeea;white-space:nowrap}
+.insight-test-readings th{background:#f1f7f4;color:#244a43;font-weight:600}
+.insight-test-readings td.pass{color:#16765f}.insight-test-readings td.fail{color:#bb3849}
+.insight-frame canvas[tabindex="0"]:focus-visible{outline:2px solid #397fb5;outline-offset:-3px}
+@media(max-width:480px){.insight-details-head,.insight-details-body{padding:12px}.insight-test-card{padding:10px}.insight-test-readings th,.insight-test-readings td{padding:6px;font-size:12px}}
