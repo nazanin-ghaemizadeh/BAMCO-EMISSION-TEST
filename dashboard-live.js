@@ -9,7 +9,7 @@
  const COLORS=['#206c56','#4f82a5','#d28743','#936db0','#c45d70','#329b94','#8c7b31','#60758a'];
  const FORECAST_COLOR='#d62828';
  const PHASE_COLORS={p1:'#24866a',p2:'#397fb5',combined:'#d27a2c'};
- const state={rows:[],vehicles:new Set(),pendingVehicles:new Set(),from:'',to:'',pendingFrom:'',pendingTo:'',phasePollutant:'CO',trendPollutant:'CO',mileagePollutant:'CO',temperaturePollutant:'CO',ecuPollutant:'ALL',forecast:'linear',mileageForecast:'linear',temperatureForecast:'linear',gradeForecast:'linear',massForecast:'linear',temperatureEnvironmentPhase:'p1',humidityEnvironmentPhase:'p1',pressureEnvironmentPhase:'p1',temperatureEnvironmentForecast:'linear',humidityEnvironmentForecast:'linear',pressureEnvironmentForecast:'linear',loaded:false,preview:false};
+ const state={chapter:1,rows:[],vehicles:new Set(),pendingVehicles:new Set(),from:'',to:'',pendingFrom:'',pendingTo:'',phasePollutant:'CO',trendPollutant:'CO',mileagePollutant:'CO',temperaturePollutant:'CO',ecuPollutant:'ALL',forecast:'linear',mileageForecast:'linear',temperatureForecast:'linear',gradeForecast:'linear',massForecast:'linear',temperatureEnvironmentPhase:'p1',humidityEnvironmentPhase:'p1',pressureEnvironmentPhase:'p1',temperatureEnvironmentForecast:'linear',humidityEnvironmentForecast:'linear',pressureEnvironmentForecast:'linear',loaded:false,preview:false};
  const charts=[];
  const $=id=>document.getElementById(id);
  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -100,34 +100,45 @@
  function metrics(rows){
   const outcomes=rows.map(r=>window.EmissionRegisterMath?.result(r));
   const pass=outcomes.filter(v=>v==='Pass').length,fail=outcomes.filter(v=>v==='Fail').length;
-  const valid=rows.filter(r=>r.temp1>=20&&r.temp1<=30&&r.temp2>=20&&r.temp2<=30&&r.humidity1>5.5&&r.humidity1<=12.2&&r.humidity2>5.5&&r.humidity2<=12.2).length;
   return [['Total Tests',rows.length],['Passed Tests',pass],['Failed Tests',fail],['Unassessed Tests',rows.length-pass-fail],
-   ['Pass Rate',pass+fail?fmt(100*pass/(pass+fail),1)+'%':'—','Passed / (Passed + Failed)'],
-   ['Valid Test Conditions',valid,'Temperature and humidity in both phases']];
+   ['Pass Rate',pass+fail?fmt(100*pass/(pass+fail),1)+'%':'—','Passed / (Passed + Failed)']];
  }
  function chapterIcon(n){
   return '<svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="'+chaptersUI[n][2]+'"/></svg>';
  }
  function section(n,html){
-  return '<section class="dashboard-section report-section" id="reportChapter'+n+'"><h2 class="dashboard-section-title">'+chapterIcon(n)+' 0'+n+' · '+esc(chaptersUI[n][1])+'</h2>'+html+'</section>';
+  return '<section class="dashboard-section report-section" role="tabpanel" tabindex="0" aria-labelledby="chapterTab'+n+'" id="reportChapter" data-section="'+n+'"><h2 class="dashboard-section-title"><span class="chapter-emblem">'+chapterIcon(n)+'</span><span>0'+n+' · '+esc(chaptersUI[n][1])+'</span></h2>'+html+'</section>';
+ }
+ function overviewCards(list){
+  const paths=[
+   'M8 5H5v16h14V5h-3 M9 3h6v4H9z M9 12h6 M9 16h6',
+   'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M7 12l3 3 7-7',
+   'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M9 9l6 6 M15 9l-6 6',
+   'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M12 6v6l4 2',
+   'M5 19L19 5 M9 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0 M20 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0'
+  ];
+  return '<div class="dashboard-kpis">'+metrics(list).map(([label,v,hint],i)=>
+   '<div class="dashboard-kpi" title="'+esc(hint||label)+'"><div class="metric-symbol"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+paths[i]+'"/></svg></div><span>'+label+'</span><strong>'+v+'</strong></div>').join('')+'</div>';
  }
  function sectionsHTML(list){
-  const single=state.vehicles.size===1;
-  const nav='<nav class="chapter-nav" aria-label="Report chapters">'+(single?[1,2,3,4,5]:[1,3,5]).map(n=>
-   '<button type="button" data-chapter="'+n+'">'+chapterIcon(n)+chaptersUI[n][0]+'</button>').join('')+'</nav>';
-  const overview=section(1,'<div class="dashboard-kpis">'+metrics(list).map(([label,v,hint],i)=>
-   '<div class="dashboard-kpi '+(i===2&&v?'alert':'')+'" title="'+esc(hint||label)+'"><span>'+label+'</span><strong>'+v+'</strong></div>').join('')+'</div>');
+  const available=state.vehicles.size===1?[1,2,3,4,5]:[1,3,5];
+  if(!available.includes(state.chapter))state.chapter=1;
+  const nav='<nav class="chapter-nav" role="tablist" aria-label="Report chapters">'+available.map(n=>
+   '<button type="button" role="tab" id="chapterTab'+n+'" aria-selected="'+(n===state.chapter)+'" aria-controls="reportChapter" tabindex="'+(n===state.chapter?0:-1)+'" data-chapter="'+n+'">'+chapterIcon(n)+chaptersUI[n][0]+'</button>').join('')+'</nav>';
+  if(state.chapter===1)return nav+section(1,overviewCards(list));
+  if(state.chapter===2){
   const cycles='<article class="dashboard-card wide"><div class="dashboard-card-head"><div><h3>'+titles.cycles+'</h3></div><div class="dashboard-card-actions">'+pollutantSelect('phasePollutant',state.phasePollutant)+'</div></div><div class="dashboard-unit-grid">'+[['phase1Chart','Urban'],['phase2Chart','Extra Urban'],['combinedChart','Combined']].map(([id,label])=>'<div class="dashboard-unit-chart"><strong>'+esc(label)+'</strong><div class="chart-box"><canvas id="'+id+'"></canvas></div></div>').join('')+'</div></article>'; 
-  const compliance=single?section(2,'<div class="dashboard-grid">'+heatmapHTML(list)+cycles+'</div>'):'';
-  const energy=section(3,card(3,titles.mass,'','co2Mass',regressionSelect('massForecastMethod',state.massForecast),true)+gradeCharts(list));
-  const engineering=single?section(4,'<h3 class="report-sub">4.1  Vehicle Operating Parameters</h3>'+
+  return nav+section(2,'<div class="dashboard-grid">'+heatmapHTML(list)+cycles+'</div>');
+  }
+  if(state.chapter===3)return nav+section(3,card(3,titles.mass,'','co2Mass',regressionSelect('massForecastMethod',state.massForecast),true)+gradeCharts(list));
+  if(state.chapter===4)return nav+section(4,'<h3 class="report-sub">4.1  Vehicle Operating Parameters</h3>'+
    card(11,titles.mileage,'','mileageRelation',pollutantSelect('mileagePollutant',state.mileagePollutant)+regressionSelect('mileageForecastMethod',state.mileageForecast),true)+
    '<h3 class="report-sub">4.2  Environmental Conditions</h3><div class="environment-charts-grid">'+
    ['temperature','humidity','pressure'].map(key=>{
     const id=key+'Environment';
     return card(0,key==='temperature'&&state[id+'Phase']==='mean'?titles.mean:titles[key],'',id,environmentControls(id));
-   }).join('')+'</div>'):'';
-  return nav+overview+compliance+energy+engineering+section(5,card(5,titles.trend,'Combined only','timeTrend',pollutantSelect('trendPollutant',state.trendPollutant)+regressionSelect('forecastMethod',state.forecast),true));
+   }).join('')+'</div>');
+  return nav+section(5,card(5,titles.trend,'Combined only','timeTrend',pollutantSelect('trendPollutant',state.trendPollutant)+regressionSelect('forecastMethod',state.forecast),true));
  }
  // A4 PDF made locally from high-resolution report pages. No remote conversion.
  function reportPDF(pages,width,height,contents){
@@ -316,8 +327,8 @@
      write(totals[i],x+135,663,44,ink,true);
     }
     const stats=metrics(list);
-    write('Pass Rate    '+stats[4][1]+'          /          Valid Test Conditions    '+stats[5][1]+' of '+list.length,58,791,24,ink,true,1280);
-    write('Pass rate excludes unassessed tests. Conditions cover temperature and humidity in both cycles.',58,845,19,muted,false,1290);
+    write('Pass Rate    '+stats[4][1],58,791,24,ink,true,1280);
+    write('Pass rate excludes unassessed tests.',58,845,19,muted,false,1290);
    }else{
     write(number===4?['4.1  Vehicle Operating Parameters','4.2  Environmental Conditions'].filter(t=>sections.some(section=>section.title.startsWith(t.slice(0,3)))).join('     /     '):'In this chapter',58,485,number===4?21:26,ink,true);
     write(sections.reduce((sum,row)=>sum+row.count,0)+' CHARTS',1355,485,17,accent,true,230,'right');
@@ -336,7 +347,7 @@
    'Explore emissions by mileage, ambient temperature, humidity and pressure.',
    'Compare linear and quadratic trends and forecasts for the next test.'];
   const snapshot={...state,vehicles:new Set(models)};
-  await introduction(1,contents[0],[],'Review the outcomes and test conditions for the selected records.');
+  await introduction(1,contents[0],[],'Review outcomes and the pass rate for the selected records.');
   const compliance={number:2,title:chaptersUI[2][1],page:pages.length+1};
   if(single){contents.push(compliance);pages.push(null)}
   start(single?chaptersUI[2][1]:chaptersUI[1][1],single?2:1);
@@ -509,7 +520,7 @@
   root.innerHTML=(state.preview?'<div class="dashboard-demo-notice">Preview mode uses the bundled sample record. Open this module from BAMCO Task Management for live central data.</div>':'')+
    '<section class="dashboard-filter-bar"><div class="dashboard-filter-grid">'+vehiclePicker()+'<label>From Solar Date<input id="dfFrom" inputmode="numeric" placeholder="1405/01/01" value="'+esc(state.pendingFrom)+'"></label><label>To Solar Date<input id="dfTo" inputmode="numeric" placeholder="1405/12/29" value="'+esc(state.pendingTo)+'"></label><div class="dashboard-filter-actions"><button class="btn" id="applyDashboardFilters">Apply</button><button class="btn" id="resetDashboardFilters">Reset</button>'+(list.length?'<button class="btn" id="exportResultsPDF" title="Download all chart options and forecast methods for the applied filters" disabled>Export PDF</button>':'')+'</div></div></section>'+
    (list.length?sectionsHTML(list):'<div class="dashboard-empty">'+(state.vehicles.size?'No tests match the selected vehicle and Solar Hijri date range.':'Select a Commercial Name above to display charts.')+'</div>');
-  bind();if(list.length){const first=root.querySelector('canvas');requestAnimationFrame(()=>{if(first?.isConnected){
+  bind();if(list.length){const first=root.querySelector('.report-section');requestAnimationFrame(()=>{if(first?.isConnected){
    draw(list);
    const button=$('exportResultsPDF');
    button.disabled=false;
@@ -532,11 +543,25 @@
     (header.offsetHeight+parseFloat(getComputedStyle(header).top)+6)+'px':'0px');
    align();
    if(header&&window.ResizeObserver){navObserver=new ResizeObserver(align);navObserver.observe(header)}
-   nav.querySelectorAll('button').forEach(button=>button.onclick=()=>{
-    align();
-    const el=$('reportChapter'+button.dataset.chapter);
-    window.scrollTo({top:window.scrollY+el.getBoundingClientRect().top-parseFloat(getComputedStyle(nav).top)-nav.offsetHeight-12,
-     behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+   const tabs=[...nav.querySelectorAll('button')];
+   tabs.forEach((button,index)=>{
+    button.onclick=()=>{
+     const next=Number(button.dataset.chapter);
+     if(next===state.chapter)return;
+     state.chapter=next;
+     render();
+     const active=$('chapterTab'+next);
+     active.focus({preventScroll:true});
+     const bar=active.parentElement;
+     bar.scrollLeft=active.offsetLeft-(bar.clientWidth-active.offsetWidth)/2;
+     const panel=$('reportChapter'),gap=parseFloat(getComputedStyle(bar).top)+bar.offsetHeight+12;
+     if(panel.getBoundingClientRect().top<gap)window.scrollBy(0,panel.getBoundingClientRect().top-gap);
+    };
+    button.onkeydown=e=>{
+     const target={ArrowRight:index+1,ArrowLeft:index-1,Home:0,End:tabs.length-1}[e.key];
+     if(target===undefined)return;
+     e.preventDefault();tabs[(target+tabs.length)%tabs.length].click();
+    };
    });
   }
   $('applyDashboardFilters').onclick=()=>{state.vehicles=new Set(state.pendingVehicles);state.from=state.pendingFrom;state.to=state.pendingTo;render()};
@@ -555,7 +580,7 @@
   });
   sync();
   $('dfFrom').oninput=e=>{state.pendingFrom=e.target.value.trim()};$('dfTo').oninput=e=>{state.pendingTo=e.target.value.trim()};
-  $('resetDashboardFilters').onclick=()=>{state.vehicles.clear();state.pendingVehicles.clear();state.from='';state.to='';state.pendingFrom='';state.pendingTo='';render()};
+  $('resetDashboardFilters').onclick=()=>{state.chapter=1;state.vehicles.clear();state.pendingVehicles.clear();state.from='';state.to='';state.pendingFrom='';state.pendingTo='';render()};
   const controls={phasePollutant:'phasePollutant',trendPollutant:'trendPollutant',mileagePollutant:'mileagePollutant',temperaturePollutant:'temperaturePollutant',ecuPollutant:'ecuPollutant',forecastMethod:'forecast',mileageForecastMethod:'mileageForecast',temperatureForecastMethod:'temperatureForecast',gradeForecastMethod:'gradeForecast',massForecastMethod:'massForecast',...Object.fromEntries(['temperatureEnvironment','humidityEnvironment','pressureEnvironment'].flatMap(id=>[[id+'Pollutant',id+'Pollutant'],[id+'Phase',id+'Phase'],[id+'Forecast',id+'Forecast']]))};
   for(const [id,key] of Object.entries(controls)){if($(id))$(id).onchange=e=>{const top=window.scrollY;state[key]=e.target.value;render();requestAnimationFrame(()=>{$(id)?.focus({preventScroll:true});window.scrollTo(0,top)})}}
  }
@@ -717,10 +742,11 @@
  }
  function draw(list){
   clearCharts();
-  if(state.vehicles.size===1){  thinBars('phase1Chart',list,state.phasePollutant,'p1','Urban');thinBars('phase2Chart',list,state.phasePollutant,'p2','Extra Urban');thinBars('combinedChart',list,state.phasePollutant,'combined','Combined');}
+  if(state.chapter===1)return;
+  if(state.chapter===2){thinBars('phase1Chart',list,state.phasePollutant,'p1','Urban');thinBars('phase2Chart',list,state.phasePollutant,'p2','Extra Urban');thinBars('combinedChart',list,state.phasePollutant,'combined','Combined');return}
   const dateSorted=chronological(list),vehicleNames=[...new Set(dateSorted.map(r=>r.model))];
-  drawMass(dateSorted);
-  drawGrades(list);drawTrend(list);
+  if(state.chapter===3){drawMass(dateSorted);drawGrades(list);return}
+  if(state.chapter===5){drawTrend(list);return}
   if(state.vehicles.size>1)return;  scatterByVehicle('mileageRelation',dateSorted,state.mileagePollutant,r=>r.mileage,'Mileage (km)',state.mileageForecast);
   if(state.vehicles.size===1){environmentChart('temperatureEnvironment',dateSorted,'temp1','temp2','°C');environmentChart('humidityEnvironment',dateSorted,'humidity1','humidity2','g/kg dry air');environmentChart('pressureEnvironment',dateSorted,'pressure1','pressure2','mbar');}
  }
