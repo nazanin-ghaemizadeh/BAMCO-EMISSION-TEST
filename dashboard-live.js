@@ -181,6 +181,26 @@
   for(const b of bars){running+=b.count;b.cumulative=total?100*running/total:null}
   return {kind:'pareto',bars,total,affected:affected.size};
  }
+ // Draw the same icons in the dashboard and in the PDF, independent of installed fonts.
+ const noteIcons={
+  significant:{color:'#117850',path:'M6.5 12.3l3.6 3.6L17.8 8',label:'Significant'},
+  nonsignificant:{color:'#bb3849',path:'M8 8l8 8M16 8l-8 8',label:'Not significant'},
+  unavailable:{color:'#94600e',path:'M8.6 9a3.5 3.5 0 1 1 5.2 3.1Q12 13 12 14.3M12 17.6v.1',label:'Test unavailable'},
+  pareto:{color:'#24678a',path:'M6.7 17V7M12 17v-6.5M17.3 17v-3'},
+  info:{color:'#336577',path:'M12 6.7v.1M10.7 10.6H12v6.2M10.4 16.8h3.2'}
+ };
+ function noteIcon(kind){
+  const {color,path}=noteIcons[kind];
+  return '<svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" style="flex:none">'+
+   '<circle cx="12" cy="12" r="11" fill="'+color+'"/><path d="'+path+'" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>';
+ }
+ function paintNoteIcon(ctx,kind,x,y,size){
+  const {color,path}=noteIcons[kind];
+  ctx.save();ctx.translate(x-size/2,y-size/2);ctx.scale(size/24,size/24);
+  ctx.fillStyle=color;ctx.beginPath();ctx.arc(12,12,11,0,Math.PI*2);ctx.fill();
+  ctx.strokeStyle='#fff';ctx.lineWidth=2.4;ctx.lineCap='round';ctx.lineJoin='round';
+  ctx.stroke(new Path2D(path));ctx.restore();
+ }
  function paretoSummary({total,affected}){
   if(!total)return 'No exceedances were recorded in the assessed tests.';
   return total+' exceedance'+(total===1?'':'s')+' across '+affected+' test'+(affected===1?'':'s')+'.';
@@ -349,7 +369,8 @@
    });
    if(print){
     rect(0,height-52,width,52,'#f2f7f6',8);
-    text(paretoSummary(data),15,height-26,15,'#234843',false,'left',width-30);
+    paintNoteIcon(ctx,'pareto',27,height-26,26);
+    text(paretoSummary(data),50,height-26,15,'#234843',true,'left',width-65);
    }
   }else{
    const {labels,cells,gasCount}=data;
@@ -392,7 +413,10 @@
    symbol('✕',legend+112*unit,y,'#b3493c');
    text('Not significant',legend+124*unit,y,13,ink,true,'left',107*unit);
    text('—  Unavailable',width-20,y,13,ink,true,'right',92*unit);
-   text('Two-sided test at 5%   ·   Each pair requires at least 3 observations and variation in both variables.',width/2,height-16,13,muted,false,'center',width-20);
+   const method='Two-sided test at 5%   ·   Each pair requires at least 3 observations and variation in both variables.';
+   const methodWidth=Math.min(width-52,ctx.measureText(method).width);
+   paintNoteIcon(ctx,'info',(width-methodWidth)/2-6,height-16,17*unit);
+   text(method,width/2+12,height-16,13,muted,true,'center',methodWidth);
   }
   ctx.restore();
  }
@@ -779,19 +803,18 @@
       const lines=frame.notes;
       const available=Math.floor((slot-100)/65);
       const limit=lines.length>available?available-1:available;
-      lines.slice(0,limit).forEach((line,j)=>{
+      lines.slice(0,limit).forEach(({kind,vehicle,r},j)=>{
        const y=top+99+j*65;
-       const marked=/^[✓✕] /.test(line);
-       const color=marked?(line[0]==='✓'?green:red):muted;
-       const match=line.match(/Pearson r = ([-.\d]+)/);
-       const model=single?'':line.replace(/^[✓✕] /,'').split(' · ')[0];
+       const {color,label}=noteIcons[kind];
+       const model=single?'':vehicle+'    /    ';
        rect(72,y-15,220,1,'#d1e1e2');
-       write((model?model+'    /    ':'')+(match?'r = '+match[1]:'Pearson r unavailable'),72,y+10,16,ink,true,226);
-       write(marked?(line[0]==='✓'?'✓  Significant':'✕  Not significant'):'—  Test unavailable',72,y+34,16,color,true,226);
+       write(model+(r!=null?'r = '+r:'Pearson r unavailable'),72,y+10,16,ink,true,226);
+       paintNoteIcon(ctx,kind,82,y+28,20);
+       write(label,98,y+34,16,color,true,199);
       });
       if(lines.length>limit){
        write('More results on next page',72,top+114+limit*65,15,muted,false,224);
-       overflow.push(...lines.slice(limit).map(line=>plot.label+'    /    '+line));
+       overflow.push(...lines.slice(limit).map(({kind,text})=>({kind,text:plot.label+'    /    '+text})));
       }
       if(!lines.length)write('Test sequence',72,top+113,16,muted);
       const h=slot-22;
@@ -806,7 +829,10 @@
      await finish();
      while(overflow.length){
       start(group.subtitle,number,group.title);
-      overflow.splice(0,25).forEach((line,i)=>write(line,50,203+i*28,17,ink,false,1300));
+      overflow.splice(0,25).forEach(({kind,text},i)=>{
+       paintNoteIcon(ctx,kind,60,197+i*28,21);
+       write(text,78,203+i*28,17,ink,true,1275);
+      });
       await finish();
      }
     }
@@ -850,9 +876,10 @@
    write('p. '+pad(entry.page),1335,top+40,18,accent,true,86,'right');
   });
   write('Pearson correlation   /   Two-sided test at 5%',648,906,18,ink,true);
-  write('✓  Significant',648,946,17,green,true);
-  write('✕  Not significant',832,946,17,red,true);
-  write('—  Test unavailable',1060,946,17,muted,true);
+  for(const [kind,x] of [['significant',648],['nonsignificant',832],['unavailable',1060]]){
+   paintNoteIcon(ctx,kind,x+10,940,21);
+   write(noteIcons[kind].label,x+28,946,17,noteIcons[kind].color,true);
+  }
   await finish(0);
   const blob=reportPDF(pages,sheet.width,sheet.height,contents);
   sheet.width=sheet.height=1;
@@ -1031,18 +1058,21 @@
   if(frame){if(!frame.id||id===frame.id)frame.notes=notes;return}
   if(!$(id))return;const box=$(id).closest('.chart-box, .insight-frame');
   const note=document.createElement('div');
-  note.style.cssText='white-space:pre-line;font-size:13px;line-height:1.75;padding:10px;color:#234843;background:#f2f7f6;border-radius:8px;margin-top:8px';
-  note.innerHTML=notes.map(line=>esc(line).replace(/^([✓✕]) /,(_,mark)=>
-   '<span aria-hidden="true" style="color:'+(mark==='✓'?'#13764c':'#bd343b')+';font-size:16px;font-weight:bold;margin-right:5px">'+mark+'</span> ')).join('\n');
+  note.className='chart-result-note';
+  note.style.cssText='display:grid;gap:6px;font-size:13px;font-weight:700;line-height:1.75;padding:10px;color:#234843;background:#f2f7f6;border-radius:8px;margin-top:8px';
+  note.innerHTML=notes.map(({kind,text})=>
+   '<div style="display:flex;align-items:flex-start;gap:8px">'+noteIcon(kind)+
+   '<strong style="font-weight:700;overflow-wrap:anywhere">'+esc(text)+'</strong></div>').join('');
   box.after(note);
  }
  function fitLabel(vehicle,fit){
   const prefix=state.vehicles.size>1?vehicle+' · ':'';
-  if(!Number.isFinite(fit.r))return prefix+'Pearson correlation cannot be calculated from these data.';
-  const verdict=!Number.isFinite(fit.p)?'There are too few tests to assess significance':
-   fit.p<0.05?'The linear correlation is statistically significant':'The linear correlation is not statistically significant';
-  const mark=Number.isFinite(fit.p)?(fit.p<0.05?'✓ ':'✕ '):'';
-  return mark+prefix+verdict+' (Pearson r = '+fit.r.toFixed(3)+').';
+  if(!Number.isFinite(fit.r))return {vehicle,kind:'unavailable',text:prefix+'Pearson correlation cannot be calculated from these data.'};
+  const r=fit.r.toFixed(3);
+  const kind=!Number.isFinite(fit.p)?'unavailable':fit.p<0.05?'significant':'nonsignificant';
+  const verdict=kind==='unavailable'?'There are too few tests to assess significance':
+   kind==='significant'?'The linear correlation is statistically significant':'The linear correlation is not statistically significant';
+  return {vehicle,kind,r,text:prefix+verdict+' (Pearson r = '+r+').'};
  }
  function forecastColor(vehicle){return state.vehicles.size>1?COLORS[[...state.vehicles].indexOf(vehicle)%COLORS.length]:FORECAST_COLOR}
  function fitDataset(label,points,fit,vehicle){return {label,data:points,borderColor:forecastColor(vehicle),backgroundColor:forecastColor(vehicle),borderWidth:1,showLine:true,borderDash:state.vehicles.size>1?[5,4]:[],tension:0,pointRadius:0,pointHitRadius:0,regression:true}}
@@ -1099,7 +1129,7 @@
      data.push({x:j+1,y:grades.indexOf(result.grade)});
      info.push({...meta(r),details:[result.grade+' · '+result.co2+' g/km']});
     });
-    if(!latest){notes.push(vehicle+' · No valid grades.');return}
+    if(!latest){notes.push({vehicle,kind:'unavailable',text:vehicle+' · No valid grades.'});return}
     notes.push(fitLabel(vehicle,fit));
     datasets.push({label:vehicle,data,meta:info,borderColor:color,backgroundColor:color,showLine:true,tension:0});
     const x=rows.length+1,y=fit.predict?.(x);
@@ -1143,7 +1173,7 @@
   if(state.chapter===2){
    const pareto=exceedancePareto(list);
    showInsight('pareto',pareto);
-   if(pareto)fitNote('insight-pareto',[paretoSummary(pareto)]);
+   if(pareto)fitNote('insight-pareto',[{kind:'pareto',text:paretoSummary(pareto)}]);
    thinBars('groupedCycles',list,state.phasePollutant);
    return;
   }
