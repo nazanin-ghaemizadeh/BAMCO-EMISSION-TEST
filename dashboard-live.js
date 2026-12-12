@@ -198,11 +198,17 @@
   best:{bg:'#faf7ed',border:'#eae2ca',ink:'#796021'},
   pareto:{bg:'#f2f7fb',border:'#d8e7f0',ink:'#315e7c'}
  };
+ const resultPinPath='M9 3h6l-1 6 3 3v2h-4v7l-2-2v-5H7v-2l3-3z';
+ function resultPin(){
+  return '<span class="chart-result-pin" aria-hidden="true"><svg viewBox="0 0 24 24" width="17" height="17"><path d="'+resultPinPath+'" fill="currentColor" stroke="currentColor" stroke-width=".6" stroke-linejoin="round"/></svg></span>';
+ }
  function paintResultSurface(ctx,kind,x,y,w,h){
   const tone=resultTones[kind]||resultTones.unavailable;
-  ctx.save();ctx.fillStyle=tone.bg;ctx.strokeStyle=tone.border;ctx.lineWidth=1;
-  ctx.beginPath();if(ctx.roundRect)ctx.roundRect(x,y,w,h,10);else ctx.rect(x,y,w,h);ctx.fill();ctx.stroke();
-  ctx.fillStyle=noteIcons[kind].color;ctx.fillRect(x+1,y+9,3,Math.max(1,h-18));ctx.restore();
+  ctx.save();ctx.fillStyle=tone.bg;ctx.strokeStyle=noteIcons[kind].color+'66';ctx.lineWidth=1.2;
+  ctx.beginPath();if(ctx.roundRect)ctx.roundRect(x,y,w,h,10);else ctx.rect(x,y,w,h);ctx.fill();ctx.setLineDash([2,4]);ctx.stroke();ctx.setLineDash([]);
+  const px=x+w-18,py=y+2;
+  ctx.beginPath();ctx.arc(px,py,11,0,Math.PI*2);ctx.fillStyle='#ffffff';ctx.fill();ctx.strokeStyle=tone.border;ctx.lineWidth=1;ctx.stroke();
+  ctx.translate(px,py);ctx.rotate(Math.PI/6);ctx.scale(.67,.67);ctx.translate(-12,-12);ctx.fillStyle=noteIcons[kind].color;ctx.fill(new Path2D(resultPinPath));ctx.restore();
  }
  function paintResultNote(ctx,note,x,y,w,h){
   const tone=resultTones[note.kind]||resultTones.unavailable;
@@ -1677,7 +1683,7 @@
   const note=document.createElement('div');
   note.className='chart-result-note';
   note.innerHTML=notes.map(item=>{const {kind,text}=item;return (
-   '<div class="chart-result-card result-'+kind+'"><div class="chart-result-verdict">'+noteIcon(kind)+
+   '<div class="chart-result-card result-'+kind+'">'+resultPin()+'<div class="chart-result-verdict">'+noteIcon(kind)+
    '<span>'+esc(text)+'</span></div>'+accuracyRow(item,state.vehicles.size>1,id.startsWith('gradeChart'))+'</div>')}).join('');
   box.after(note);
  }
