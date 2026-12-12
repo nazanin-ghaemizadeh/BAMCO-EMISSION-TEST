@@ -186,6 +186,7 @@
   significant:{color:'#117850',path:'M6.5 12.3l3.6 3.6L17.8 8',label:'Significant'},
   nonsignificant:{color:'#bb3849',path:'M8 8l8 8M16 8l-8 8',label:'Not significant'},
   unavailable:{color:'#94600e',path:'M8.6 9a3.5 3.5 0 1 1 5.2 3.1Q12 13 12 14.3M12 17.6v.1',label:'Test unavailable'},
+  best:{color:'#96701d',path:'M7 5h10v4a5 5 0 0 1-10 0zM7 7H4q0 5 4 5m9-5h3q0 5-4 5m-4 2v4m-3 1h6'},
   pareto:{color:'#24678a',path:'M6.7 17V7M12 17v-6.5M17.3 17v-3'},
  };
  function noteIcon(kind){
@@ -787,7 +788,7 @@
    'Review test outcomes, limit exceedances by pollutant and emissions by driving cycle.',
    'Compare mass-normalized CO₂, grade trends and grade shares for both stages.',
    'Explore how emissions correlate with mileage, ambient temperature, humidity and pressure.',
-   'Compare linear and quadratic trends and forecasts for the next test.'];
+   'Compare four models using rolling RMSE on the last 20% of valid tests (minimum three).'];
   const snapshot={...state,vehicles:new Set(models)};
   await introduction(1,contents[0],[],'Review outcomes and the pass rate for the selected records.');
   const compliance={number:2,title:chaptersUI[2][1],page:pages.length+1};
@@ -888,7 +889,7 @@
     const existing=sections.find(row=>row.title===group.subtitle);
     if(existing)existing.count+=frames.length;
     else sections.push({title:group.subtitle,page:pages.length+1,count:frames.length});
-    const perPage=models.length<=2?3:models.length<=6?2:1;
+    const perPage=models.length<=2?2:1;
     for(let offset=0;offset<frames.length;offset+=perPage){
      const plots=frames.slice(offset,offset+perPage).map(frame=>frame.plot);
      start(group.subtitle,number,group.title);
@@ -900,20 +901,26 @@
       rect(50,top,268,slot-14,'#eff5f5');rect(50,top,5,slot-14,accent);
       write(plot.label,72,top+49,20,ink,true,225);
       const lines=frame.notes;
-      const available=Math.floor((slot-100)/65);
+      const available=Math.floor((slot-94)/110);
       const limit=lines.length>available?available-1:available;
-      lines.slice(0,limit).forEach(({kind,vehicle,r},j)=>{
-       const y=top+99+j*65;
+      lines.slice(0,limit).forEach(({kind,vehicle,r,comparison:c,method,error},j)=>{
+       const y=top+92+j*110;
        const {color,label}=noteIcons[kind];
        const model=single?'':vehicle+'    /    ';
        rect(72,y-15,220,1,'#d1e1e2');
        write(model+(r!=null?'r = '+r:'Pearson r unavailable'),72,y+10,16,ink,true,226);
        paintNoteIcon(ctx,kind,82,y+28,20);
        write(label,98,y+34,16,color,true,199);
+       if(c){
+        paintNoteIcon(ctx,c.best.length?'best':'unavailable',82,y+50,19);
+        write(bestLabel(c),98,y+55,15,ink,true,199);
+        const score=scoreText(c.scores[method]);
+        write(error||c.reasons[method]||(c.count?(frame.id?.startsWith('gradeChart')?'CO₂ RMSE ':'RMSE ')+score+'   /   last '+c.count+' tests':'No validation score'),72,y+78,15,muted,true,225);
+       }
       });
       if(lines.length>limit){
-       write('More results on next page',72,top+114+limit*65,15,muted,false,224);
-       overflow.push(...lines.slice(limit).map(({kind,text})=>({kind,text:plot.label+'    /    '+text})));
+       write('More results on next page',72,top+105+limit*110,15,muted,false,224);
+       overflow.push(...lines.slice(limit).map(({kind,text,comparison:c,error,method})=>({kind,text:plot.label+'    /    '+text+(c?'    /    '+bestLabel(c)+'    /    '+(error||'RMSE '+scoreText(c.scores[method])):'')})));
       }
       if(!lines.length)write('Test sequence',72,top+113,16,muted);
       const h=slot-22;
@@ -1071,6 +1078,31 @@
   for(const [id,key] of Object.entries(controls)){if($(id))$(id).onchange=e=>{const top=window.scrollY;state[key]=e.target.value;render();requestAnimationFrame(()=>{$(id)?.focus({preventScroll:true});window.scrollTo(0,top)})}}
  }
  function draw(list){chartRenderer(state).draw(list)}
+ const shortMethods={linear:'Linear',nonlinear:'Quadratic',logarithmic:'Logarithmic',exponential:'Exponential'};
+ const scoreText=v=>Number.isFinite(v)?(v===0?'0':String(+v.toPrecision(4))):'—';
+ function forecastFit(points,method){
+  const fit=EmissionRegression.analyze(points,method);
+  fit.method=method;
+  fit.comparison=EmissionRegression.compare(points);
+  return fit;
+ }
+ function bestLabel(c){
+  if(!c.count)return 'At least 8 valid tests needed';
+  if(!c.best.length)return 'Too few comparable models';
+  return (c.best.length===1?'Lowest RMSE · ':'Tied · ')+c.best.map(k=>shortMethods[k]).join(' / ');
+ }
+ function accuracyRow({vehicle,comparison:c,error},multi,grade){
+  if(!c)return '';
+  const badges=c.count?Object.entries(shortMethods).map(([k,label])=>{
+   const won=c.best.includes(k),reason=c.reasons[k];
+   return '<span style="border-radius:7px;padding:5px 9px;background:'+(won?'#d8f1e4;color:#125b42':reason?'#f7ecdb;color:#775215':'white;color:#365756')+'">'+label+' '+(reason?esc(reason):scoreText(c.scores[k]))+'</span>';
+  }).join(''):'';
+  const prefix=multi?esc(vehicle)+' · ':'';
+  return '<div class="forecast-accuracy" style="border-top:1px solid #d6e5df;padding-top:7px;display:flex;align-items:center;gap:7px;flex-wrap:wrap">'+
+   noteIcon(c.best.length?'best':'unavailable')+'<strong style="font-weight:700;overflow-wrap:anywhere">'+prefix+bestLabel(c)+'</strong>'+
+   (c.count?'<span style="color:#506a65">'+(grade?'CO₂ (g/km) · ':'')+'Rolling RMSE · last '+c.count+' tests</span>':'')+badges+
+   (error?'<span style="color:#864c17">Selected model unavailable. '+esc(error)+'</span>':'')+'</div>';
+ }
  function chartRenderer(state,frame=null){
  function emptyCanvas(id,message='Insufficient data to draw this chart.'){if(frame)return;const canvas=$(id);if(canvas)canvas.parentElement.innerHTML='<div class="dashboard-chart-empty">'+esc(message)+'</div>'}
  function rangeBand(min,max,label){return {id:'band'+min+max+label,afterDraw(chart){const y=chart.scales.y;if(!y)return;const top=y.getPixelForValue(max),bottom=y.getPixelForValue(min),area=chart.chartArea,ctx=chart.ctx;ctx.save();ctx.fillStyle='#5ca67d1d';ctx.fillRect(area.left,top,area.right-area.left,bottom-top);ctx.strokeStyle='#4d9a70';ctx.setLineDash([5,4]);for(const py of [top,bottom]){ctx.beginPath();ctx.moveTo(area.left,py);ctx.lineTo(area.right,py);ctx.stroke()}ctx.fillStyle='#347754';ctx.font='11px "Times New Roman"';ctx.fillText(label,area.left+5,top+13);ctx.restore()}}}
@@ -1169,24 +1201,25 @@
   const note=document.createElement('div');
   note.className='chart-result-note';
   note.style.cssText='display:grid;gap:6px;font-size:13px;font-weight:700;line-height:1.75;padding:10px;color:#234843;background:#f2f7f6;border-radius:8px;margin-top:8px';
-  note.innerHTML=notes.map(({kind,text})=>
+  note.innerHTML=notes.map(item=>{const {kind,text}=item;return (
    '<div style="display:flex;align-items:flex-start;gap:8px">'+noteIcon(kind)+
-   '<strong style="font-weight:700;overflow-wrap:anywhere">'+esc(text)+'</strong></div>').join('');
+   '<strong style="font-weight:700;overflow-wrap:anywhere">'+esc(text)+'</strong></div>'+accuracyRow(item,state.vehicles.size>1,id.startsWith('gradeChart')))}).join('');
   box.after(note);
  }
  function fitLabel(vehicle,fit){
   const prefix=state.vehicles.size>1?vehicle+' · ':'';
-  if(!Number.isFinite(fit.r))return {vehicle,kind:'unavailable',text:prefix+'Pearson correlation cannot be calculated from these data.'};
+  const stats={vehicle,comparison:fit.comparison,error:fit.error,method:fit.method};
+  if(!Number.isFinite(fit.r))return {...stats,kind:'unavailable',text:prefix+'Pearson correlation cannot be calculated from these data.'};
   const r=fit.r.toFixed(3);
   const kind=!Number.isFinite(fit.p)?'unavailable':fit.p<0.05?'significant':'nonsignificant';
   const verdict=kind==='unavailable'?'There are too few tests to assess significance':
    kind==='significant'?'The linear correlation is statistically significant':'The linear correlation is not statistically significant';
-  return {vehicle,kind,r,text:prefix+verdict+' (Pearson r = '+r+').'};
+  return {...stats,kind,r,text:prefix+verdict+' (Pearson r = '+r+').'};
  }
  function forecastColor(vehicle){return state.vehicles.size>1?COLORS[[...state.vehicles].indexOf(vehicle)%COLORS.length]:FORECAST_COLOR}
  function fitDataset(label,points,fit,vehicle){return {label,data:points,borderColor:forecastColor(vehicle),backgroundColor:forecastColor(vehicle),borderWidth:1,showLine:true,borderDash:state.vehicles.size>1?[5,4]:[],tension:0,pointRadius:0,pointHitRadius:0,regression:true}}
  function predictionSeries(points,method,label,vehicle,xLabel,nextX,notes){
-  const fit=window.EmissionRegression.analyze(points,method);notes.push(fitLabel(vehicle||label,fit));if(fit.error)return [];
+  const fit=forecastFit(points,method);notes.push(fitLabel(vehicle||label,fit));if(fit.error)return [];
   const curve=Array.from({length:41},(_,i)=>{const x=fit.min+(fit.max-fit.min)*i/40;return {x,y:fit.predict(x)}}),series=[fitDataset(label+' · '+window.EmissionRegression.labels[method],curve,fit,vehicle)];
   const x=nextX??fit.max+Math.max((fit.max-fit.min)*.05,Math.abs(fit.max)*.01,.01),y=fit.predict(x);
   if(Number.isFinite(y)&&y>=0)series.push({label:label+' · Forecast',data:[{x:fit.max,y:fit.predict(fit.max)},{x,y,forecastPoint:true}],borderColor:forecastColor(vehicle),backgroundColor:forecastColor(vehicle),borderWidth:1,borderDash:[],showLine:true,tension:0,pointRadius:[0,5],meta:[{id:'Fitted estimate',vehicle},{id:'Forecast',vehicle,details:[window.EmissionRegression.labels[method],xLabel+': '+fmt(x,5),'Estimate outside the observed range']}]});
@@ -1199,7 +1232,7 @@
  function drawTrend(list){
   const p=state.trendPollutant,notes=[],datasets=[];
   [...state.vehicles].forEach((vehicle,i)=>{
-   const records=chronological(list.filter(r=>r.model===vehicle)),color=COLORS[i%COLORS.length],points=records.map((r,j)=>({x:j+1,y:phaseValue(r,p)})),fit=window.EmissionRegression.analyze(points,state.forecast);
+   const records=chronological(list.filter(r=>r.model===vehicle)),color=COLORS[i%COLORS.length],points=records.map((r,j)=>({x:j+1,y:phaseValue(r,p)})),fit=forecastFit(points,state.forecast);
    datasets.push({label:vehicle,data:points,backgroundColor:color,borderColor:color,showLine:true,tension:0,meta:records.map(r=>meta(r,p))});notes.push(fitLabel(vehicle,fit));
    if(!fit.error){const next=records.length+1,prediction=fit.predict(next),curveEnd=Number.isFinite(prediction)&&prediction>=0?next:fit.max,curve=Array.from({length:81},(_,j)=>{const x=fit.min+(curveEnd-fit.min)*j/80;return {x,y:fit.predict(x)}});datasets.push(fitDataset(vehicle+' · '+window.EmissionRegression.labels[state.forecast],curve,fit,vehicle));
     if(Number.isFinite(prediction)&&prediction>=0){datasets.push({label:vehicle+' · Next test forecast',data:[{x:next,y:prediction,forecastPoint:true}],showLine:false,tension:0,borderDash:[],borderWidth:1,pointStyle:'circle',pointRadius:5,borderColor:forecastColor(vehicle),backgroundColor:forecastColor(vehicle),meta:[{id:'Next test forecast',vehicle,details:[window.EmissionRegression.labels[state.forecast],'Estimate based on recorded tests']} ]});}
@@ -1228,7 +1261,7 @@
    const id='gradeChart0Stage'+stage,notes=[],datasets=[];
    [...state.vehicles].forEach((vehicle,i)=>{
     const rows=chronological(list.filter(r=>r.model===vehicle)),color=COLORS[i%COLORS.length];
-    const fit=EmissionRegression.analyze(rows.map((r,j)=>({x:j+1,y:EmissionGrades.combined(r)})),state.gradeForecast);
+    const fit=forecastFit(rows.map((r,j)=>({x:j+1,y:EmissionGrades.combined(r)})),state.gradeForecast);
     const data=[],info=[];
     let latest;
     rows.forEach((r,j)=>{
@@ -1268,7 +1301,7 @@
     const points=entries.map(e=>({x:e.x,y:e.result.co2}));
     const details=(result)=>['Combined CO₂: '+fmt(result.co2,5)+' g/km','Stage '+stage+' grade: '+result.grade,...result.bands.map(b=>b.name+': '+(b.low===0?'0 ≤ ':fmt(b.low,5)+' < ')+'CO₂ ≤ '+fmt(b.high,5)+' g/km')];
     datasets.push({label:'Stage '+stage,data:points,showLine:true,tension:0,borderColor:color,backgroundColor:color,pointRadius:5,meta:entries.map(e=>({...meta(e.r),details:details(e.result)}))});
-    const fit=window.EmissionRegression.analyze(records.map((r,i)=>({x:i+1,y:window.EmissionGrades.combined(r)})),state.gradeForecast);fitNote(id,[fitLabel(vehicle,fit)]);
+    const fit=forecastFit(records.map((r,i)=>({x:i+1,y:window.EmissionGrades.combined(r)})),state.gradeForecast);fitNote(id,[fitLabel(vehicle,fit)]);
     if(!fit.error&&entries.length){const latest=entries.at(-1),next=records.length+1,predicted=fit.predict(next);if(predicted>=0&&Number.isFinite(predicted)){const result={...latest.result,co2:predicted,grade:window.EmissionGrades.classify(predicted,latest.result.values)};datasets.push({label:'Stage '+stage+' · Forecast',data:[points.at(-1),{x:next,y:predicted,forecastPoint:true}],showLine:true,tension:0,borderColor:FORECAST_COLOR,backgroundColor:FORECAST_COLOR,borderWidth:1,borderDash:[],pointStyle:'circle',pointRadius:[0,5],meta:[{...meta(latest.r),details:details(latest.result)},{id:'Next test forecast',vehicle,details:[...details(result),'Assumes limits from '+latest.r.id]}]});}}
    const measured=entries.map(e=>e.result.co2),limits=entries.flatMap(e=>e.result.values),low=Math.min(...measured,...entries.map(e=>e.result.values[0])),high=Math.max(0,...measured,...limits,...datasets.flatMap(d=>d.data.map(p=>p.y))),padding=Math.max(10,(high-low)*.12);
    make(id,'scatter',[],datasets,'g/km',{plugins:[gradeBands(entries)],scales:{x:{type:'linear',grid:{display:false,drawTicks:false},border:{display:false},title:{display:true,text:'Test sequence'},ticks:{precision:0}},y:{min:Number.isFinite(low)?Math.max(0,Math.floor((low-padding)/10)*10):0,max:high+Math.max(2,(high-low)*.025),title:{display:true,text:'Combined CO₂ (g/km)'},grid:{display:false,drawTicks:false},border:{display:false},afterBuildTicks:axis=>{axis.ticks=[...new Set(limits)].sort((a,b)=>a-b).map(value=>({value}));},ticks:{autoSkip:false,callback:value=>Number(value).toFixed(2)}}}});
