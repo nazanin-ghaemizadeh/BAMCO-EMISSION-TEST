@@ -228,6 +228,17 @@
   if(!usable)return null;
   return {kind:'matrix',labels:columns.map(c=>c.label),cells,gasCount:gases.length,selection};
  }
+ function correlationColor(r){
+  const target=r<0?[176,88,14]:[0,82,72];
+  return 'rgb('+[246,248,246].map((c,k)=>Math.round(c+(target[k]-c)*Math.abs(r))).join(',')+')';
+ }
+ function matrixLegend(){
+  const stops=[-1,0,1].map(correlationColor).join(',');
+  return '<div class="matrix-scale" style="position:sticky;left:0;width:100%;padding-bottom:12px">'+
+   '<div style="width:min(310px,74%);margin:auto;color:#345952;font-size:13px;font-weight:bold">'+
+   '<div style="height:10px;border-radius:10px;background:linear-gradient(to right,'+stops+');box-shadow:inset 0 0 0 1px #163d3c12"></div>'+
+   '<div style="display:flex;justify-content:space-between;margin-top:4px"><span>−1</span><span>0</span><span>+1</span></div></div></div>';
+ }
  function matrixControls(){
   const option=(p,label)=>'<option value="'+p+'" '+(state.matrixPollutant===p?'selected':'')+'>'+label+'</option>';
   return '<label class="chart-control" style="display:grid">Pollutant<select id="matrixPollutant">'+
@@ -246,7 +257,7 @@
  function insightCard(key){
   return '<article class="dashboard-card wide"><div class="dashboard-card-head"><h3>'+titles[key]+'</h3>'+
    (key==='matrix'?'<div class="dashboard-card-actions">'+matrixControls()+'</div>':'')+
-   '</div><div class="insight-frame"><canvas role="img" aria-label="'+titles[key]+'" id="insight-'+key+'"></canvas></div></article>';
+   '</div><div class="insight-frame"><canvas role="img" aria-label="'+titles[key]+'" id="insight-'+key+'"></canvas>'+(key==='matrix'?matrixLegend():'')+'</div></article>';
  }
  function showInsight(key,data,stage=null){
   const id='insight-'+key+(stage||''),canvas=$(id),box=canvas.parentElement;
@@ -393,13 +404,11 @@
      line(x-3.5,y+3.5,x+3.5,y-3.5,color,1.7);
     }
    };
-   const left=112,right=width-20,top=44,bottom=height-18;
+   const left=112,right=width-20,top=44,bottom=height-(print?74:18);
    const w=(right-left)/labels.length,h=(bottom-top)/labels.length;
    function cellColors(r){
     if(r==null)return ['#f2f4f3','#81918b'];
-    const target=r<0?[176,88,14]:[0,82,72],p=Math.abs(r);
-    const rgb=[246,248,246].map((c,k)=>Math.round(c+(target[k]-c)*p));
-    return ['rgb('+rgb.join(',')+')',r>.57||r<-.76?'white':ink];
+    return [correlationColor(r),r>.57||r<-.76?'white':ink];
    }
    labels.forEach((label,i)=>{
     text(label,left+(i+.5)*w,top-18,14,i<gasCount?teal:ink,true,'center',w-5);
@@ -413,6 +422,13 @@
      if(mark)symbol(mark,x+w/2+19*unit,y+h/2,color);
     });
    });
+   if(print){
+    const mid=width/2,y=height-52;
+    const gradient=ctx.createLinearGradient(mid-180,0,mid+180,0);
+    for(const r of [-1,0,1])gradient.addColorStop((r+1)/2,correlationColor(r));
+    rect(mid-180,y,360,12,gradient,6);
+    ['−1','0','+1'].forEach((label,i)=>text(label,mid+(i-1)*174,y+31,13,ink,true));
+   }
   }
   ctx.restore();
  }
@@ -486,10 +502,10 @@
   const outline=3+3*pages.length,links=outline+1+contents.length;
   object(1,'/Type /Catalog /Pages 2 0 R /Outlines '+outline+' 0 R /PageMode /UseOutlines');
   object(2,'/Type /Pages /Count '+pages.length+' /Kids ['+pages.map((_,i)=>(3+i*3)+' 0 R').join(' ')+']');
-  pages.forEach((bytes,i)=>{
+  pages.forEach(({bytes,filter},i)=>{
    const id=3+i*3;
    object(id,'/Type /Page /Parent 2 0 R /MediaBox [0 0 841.89 595.28] /Resources << /XObject << /Sheet '+(id+1)+' 0 R >> >> /Contents '+(id+2)+' 0 R'+(i===0?' /Annots ['+contents.map((_,j)=>(links+j)+' 0 R').join(' ')+']':' /Annots ['+(links+contents.length)+' 0 R]'));
-   object(id+1,'/Type /XObject /Subtype /Image /Width '+width+' /Height '+height+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode',bytes);
+   object(id+1,'/Type /XObject /Subtype /Image /Width '+width+' /Height '+height+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /'+filter,bytes);
    object(id+2,'',encoder.encode('q 841.89 0 0 595.28 0 0 cm /Sheet Do Q'));
   });
   object(outline,'/Type /Outlines /First '+(outline+1)+' 0 R /Last '+(links-1)+' 0 R /Count '+contents.length);
@@ -604,12 +620,53 @@
    panel.querySelector('form').onsubmit=e=>{e.preventDefault();panel.onclose()};
   }
  }
+ // Do not keep a browser-backed canvas snapshot for every page on mobile.
+ async function encodeReportPage(canvas,ctx,mobile){
+  const quality=mobile ? .86 : .91;
+  try{
+   const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',quality));
+   if(blob?.size&&blob.type==='image/jpeg'){
+    const bytes=mobile?new Uint8Array(await blob.arrayBuffer()):blob;
+    if(!mobile||bytes[0]===255&&bytes[1]===216)return {bytes,filter:'DCTDecode'};
+   }
+  }catch(e){/* Some WebKit versions reject the asynchronous encoder. */}
+  try{
+   const url=canvas.toDataURL('image/jpeg',quality);
+   if(url.startsWith('data:image/jpeg;base64,')){
+    const raw=atob(url.slice(url.indexOf(',')+1));
+    if(raw.charCodeAt(0)===255&&raw.charCodeAt(1)===216){
+     const bytes=new Uint8Array(raw.length);
+     for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);
+     return {bytes,filter:'DCTDecode'};
+    }
+   }
+  }catch(e){/* Fall back to PDF-native lossless compression below. */}
+  // Read small strips and compress RGB directly, bypassing both JPEG encoders.
+  if(typeof CompressionStream==='undefined')throw Error('Image encoding unavailable. Please open this page in an updated browser.');
+  let y=0;
+  const stream=new ReadableStream({
+   pull(controller){
+    if(y>=canvas.height){controller.close();return}
+    const h=Math.min(48,canvas.height-y);
+    const pixels=ctx.getImageData(0,y,canvas.width,h).data;
+    const rgb=new Uint8Array(canvas.width*h*3);
+    for(let i=0,j=0;i<pixels.length;i+=4){
+     rgb[j++]=pixels[i];rgb[j++]=pixels[i+1];rgb[j++]=pixels[i+2];
+    }
+    y+=h;controller.enqueue(rgb);
+   }
+  });
+  const compressed=stream.pipeThrough(new CompressionStream('deflate'));
+  return {bytes:new Uint8Array(await new Response(compressed).arrayBuffer()),filter:'FlateDecode'};
+ }
  async function exportResults(list,progress=()=>{}){
   if(!window.Chart)throw Error('Chart library unavailable. Please reload.');
   const contents=[{number:1,title:chaptersUI[1][1],page:2}];
   const root=$('dashboardPanel'),models=[...state.vehicles],single=models.length===1;
   const pages=[null],sheet=document.createElement('canvas'),W=1414,H=1000;
-  const mobile=mobileReport(),scale=mobile?1.25:2;
+  const mobile=mobileReport(),scale=mobile?1:2;
+  const target=document.createElement('canvas');
+  try{
   sheet.width=Math.round(W*scale);sheet.height=Math.round(H*scale);
   const ctx=sheet.getContext('2d',{alpha:false});
   if(!ctx)throw Error('Insufficient memory for the report. Try a shorter date range.');
@@ -665,8 +722,9 @@
     write('Contents   ↗',706,978,16,green,true,200,'center');
     write('PAGE   '+pad(index+1),1364,978,16,green,true,160,'right');
    }
-   pages[index]=await new Promise((resolve,reject)=>sheet.toBlob(
-    blob=>blob&&blob.type==='image/jpeg'?resolve(blob):reject(Error('Could not encode report page.')),'image/jpeg',mobile ? .86 : .91));
+   if(mobile&&index%4===0)await new Promise(resolve=>setTimeout(resolve,0));
+   try{pages[index]=await encodeReportPage(sheet,ctx,mobile)}
+   catch(error){throw Error('Page '+(index+1)+': '+error.message)}
   }
   const status=r=>window.EmissionRegisterMath?.result(r)||'Not assessed';
   const count=rows=>{
@@ -791,7 +849,6 @@
   await finish();
   const chapters=reportPlan(single),total=chapters.reduce((n,c)=>n+c.groups.length,0);
   let done=0;
-  const target=document.createElement('canvas');
   for(const [index,chapter] of chapters.entries()){
    const number=chapter.number,accent=palette[number%palette.length];
    const sections=number===2?[{title:titles.limits,page:compliance.page+1,count:0}]:[];
@@ -924,9 +981,12 @@
   }
   await finish(0);
   const blob=reportPDF(pages,sheet.width,sheet.height,contents);
-  sheet.width=sheet.height=1;
   const filename='BAMCO_Emission_'+(single?models[0]:'Comparison').replace(/[^\p{L}\d_-]+/gu,'_')+'_'+date.replaceAll('/','-')+'.pdf';
   deliverReport(blob,filename,mobile);
+  }finally{
+   pages.length=0;
+   target.width=target.height=sheet.width=sheet.height=1;
+  }
  }
  function render(){
   const root=$('dashboardPanel');if(!root)return;clearCharts();const list=filtered();
