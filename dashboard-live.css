@@ -228,3 +228,24 @@
 .insight-test-readings td.pass{color:#16765f}.insight-test-readings td.fail{color:#bb3849}
 .insight-frame canvas[tabindex="0"]:focus-visible{outline:2px solid #397fb5;outline-offset:-3px}
 @media(max-width:480px){.insight-details-head,.insight-details-body{padding:12px}.insight-test-card{padding:10px}.insight-test-readings th,.insight-test-readings td{padding:6px;font-size:12px}}
+
+
+/* Unified Times typography and richer chart test-detail palette. */
+#insightDetailsDialog,#insightDetailsDialog *{font-family:"Times New Roman",Times,serif!important}
+#insightDetailsDialog{width:min(760px,calc(100vw - 28px));font-size:15px;background:#f8fbf9;border-color:#bdd9cf;box-shadow:0 22px 70px #173f3b40}
+#insightDetailsDialog::backdrop{background:#102e3b80;backdrop-filter:blur(3px)}
+#insightDetailsDialog .insight-details-head{background:linear-gradient(110deg,#e1f3ea,#e8f1f8);border-bottom:1px solid #cfe4dc}
+#insightDetailsDialog .insight-details-head h3{color:#1b5548;font-size:20px}
+.insight-dialog-close{display:grid;place-items:center;flex:none;width:36px;height:36px;border:1px solid #bdd9cf;border-radius:50%;background:#fff;color:#245b4e;cursor:pointer;font-size:27px;line-height:1;padding:0;box-shadow:none}
+.insight-dialog-close:hover{background:#fce8e9;color:#b43e4f;border-color:#e9bec5}
+.insight-dialog-close:focus-visible{outline:2px solid #397fb5;outline-offset:2px}
+#insightDetailsDialog .insight-details-context{padding:10px 12px;border-radius:8px;background:#e8f1f8;color:#285d80;font-size:15px}
+#insightDetailsDialog .insight-details-count{color:#4d786b;font-size:13px;font-weight:600}
+#insightDetailsDialog .insight-test-card{border:1px solid #cfe2d9;border-left:4px solid #70aa97;background:#fff;border-radius:11px}
+#insightDetailsDialog .insight-test-title strong{color:#1c5b4a;font-size:17px}
+#insightDetailsDialog .insight-test-meta{color:#546e7b;font-size:14px}
+#insightDetailsDialog .insight-test-readings{font-size:14px}
+#insightDetailsDialog .insight-test-readings th{background:#e5f1eb;color:#235d4c}
+#insightDetailsDialog .insight-test-readings tbody tr:nth-child(even){background:#f4f8fa}
+#insightDetailsDialog .insight-test-readings td.pass{background:#e7f5eb;color:#16765f}
+#insightDetailsDialog .insight-test-readings td.fail{background:#fcebee;color:#bb3849}
