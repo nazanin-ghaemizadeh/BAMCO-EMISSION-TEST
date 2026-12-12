@@ -98,37 +98,91 @@
    [['Temperature','temperatureEnvironment'],['Absolute Humidity','humidityEnvironment'],['Barometric Pressure','pressureEnvironment']].map(([title,id])=>card(0,title,'',id,environmentControls(id))).join('')+'</div></section>':'');
  }
  // A4 PDF made locally from high-resolution report pages. No remote conversion.
- function reportPDF(pages,width,height){
+ function reportPDF(pages,width,height,contents){
   const chunks=[],offsets=[0],encoder=new TextEncoder();
   let length=0;
   function put(data){
    const bytes=typeof data==='string'?encoder.encode(data):data;
-   chunks.push(bytes);length+=bytes.length;
+   chunks.push(bytes);length+=bytes.size??bytes.length;
   }
   function object(id,body,stream){
    offsets[id]=length;
-   put(id+' 0 obj\n<< '+body+(stream?' /Length '+stream.length:'')+' >>\n');
+   put(id+' 0 obj\n<< '+body+(stream?' /Length '+(stream.size??stream.length):'')+' >>\n');
    if(stream){put('stream\n');put(stream);put('\nendstream\n')}
    put('endobj\n');
   }
   put('%PDF-1.4\n%âãÏÓ\n');
-  object(1,'/Type /Catalog /Pages 2 0 R');
+  const outline=3+3*pages.length,links=outline+1+contents.length;
+  object(1,'/Type /Catalog /Pages 2 0 R /Outlines '+outline+' 0 R /PageMode /UseOutlines');
   object(2,'/Type /Pages /Count '+pages.length+' /Kids ['+pages.map((_,i)=>(3+i*3)+' 0 R').join(' ')+']');
   pages.forEach((bytes,i)=>{
    const id=3+i*3;
-   object(id,'/Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /XObject << /Sheet '+(id+1)+' 0 R >> >> /Contents '+(id+2)+' 0 R');
+   object(id,'/Type /Page /Parent 2 0 R /MediaBox [0 0 841.89 595.28] /Resources << /XObject << /Sheet '+(id+1)+' 0 R >> >> /Contents '+(id+2)+' 0 R'+(i===0?' /Annots ['+contents.map((_,j)=>(links+j)+' 0 R').join(' ')+']':' /Annots ['+(links+contents.length)+' 0 R]'));
    object(id+1,'/Type /XObject /Subtype /Image /Width '+width+' /Height '+height+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode',bytes);
-   object(id+2,'',encoder.encode('q 595.28 0 0 841.89 0 0 cm /Sheet Do Q'));
+   object(id+2,'',encoder.encode('q 841.89 0 0 595.28 0 0 cm /Sheet Do Q'));
   });
+  object(outline,'/Type /Outlines /First '+(outline+1)+' 0 R /Last '+(links-1)+' 0 R /Count '+contents.length);
+  contents.forEach(({title,page},i)=>{
+   const key=outline+i+1,dest=' /Dest ['+(3+(page-1)*3)+' 0 R /Fit]';
+   const label=title.replaceAll('₂','2').replace(/[^a-zA-Z0-9 /-]/g,' ');
+   object(key,'/Title ('+label+') /Parent '+outline+' 0 R'+(i?' /Prev '+(key-1)+' 0 R':'')+(key<links-1?' /Next '+(key+1)+' 0 R':'')+dest);
+   const top=(1000-151-i*70)*595.28/1000;
+   object(links+i,'/Type /Annot /Subtype /Link /Rect [383 '+(top-38)+' 812 '+top+'] /Border [0 0 0]'+dest);
+  });
+  object(links+contents.length,'/Type /Annot /Subtype /Link /Rect [370 5 470 31] /Border [0 0 0] /Dest [3 0 R /Fit]');
   const start=length;
   put('xref\n0 '+offsets.length+'\n0000000000 65535 f \n');
   offsets.slice(1).forEach(n=>put(String(n).padStart(10,'0')+' 00000 n \n'));
   put('trailer\n<< /Size '+offsets.length+' /Root 1 0 R >>\nstartxref\n'+start+'\n%%EOF\n');
   return new Blob(chunks,{type:'application/pdf'});
  }
- function exportResults(list){
+ // One report group per dropdown combination, with the three alternatives stacked.
+ function reportPlan(single){
+  const methods=Object.entries(EmissionRegression.labels);
+  const versions=build=>methods.map(([key,label])=>({...build(key),label}));
+  const pollutants=build=>ALL.map(p=>({title:p,plots:versions(method=>build(p,method))}));
+  const chapters=[];
+  const add=(title,groups)=>chapters.push({title,groups});
+  if(single)add('Emission cycles',ALL.map(p=>({title:p,plots:[
+   ['p1','Urban'],['p2','Extra Urban'],['combined','Combined']
+  ].map(([phase,label])=>({label,run:(r,list)=>r.thinBars('cycle',list,p,phase,label)}))})));
+  add('Combined CO₂ / Mass in Running Order',[{title:'CO₂ per kg',plots:versions(m=>({
+   options:{massForecast:m},run:(r,list)=>r.drawMass(r.chronological(list))
+  }))}]);
+  add('CO₂ Grades',[1,2].map(stage=>({title:'Stage '+stage,plots:versions(m=>({
+   options:{gradeForecast:m},id:'gradeChart0Stage'+stage,run:(r,list)=>r.drawGrades(list)
+  }))})));
+  add('Time trend and next-test forecast',pollutants((p,m)=>({
+   options:{forecast:m,trendPollutant:p},run:(r,list)=>r.drawTrend(list)
+  })));
+  if(single){
+   add('Mileage vs pollutant',pollutants((p,m)=>({
+    run:(r,list)=>r.scatterByVehicle('mileageRelation',r.chronological(list),p,v=>v.mileage,'Mileage (km)',m)
+   })));
+   add('Mean ambient temperature vs pollutant',pollutants((p,m)=>({
+    run:(r,list)=>r.scatterByVehicle('temperatureRelation',r.chronological(list),p,v=>v.temperature,'Mean ambient temperature (°C)',m)
+   })));
+   for(const [title,id,a,b,unit] of [
+    ['Temperature','temperatureEnvironment','temp1','temp2','°C'],
+    ['Absolute humidity','humidityEnvironment','humidity1','humidity2','g/kg dry air'],
+    ['Barometric pressure','pressureEnvironment','pressure1','pressure2','mbar']
+   ]){
+    add('Test environment  /  '+title,ALL.flatMap(p=>['p1','p2'].map(phase=>({
+     title:p+'   /   '+(phase==='p1'?'Urban':'Extra Urban'),
+     plots:versions(m=>({
+      options:{[id+'Pollutant']:p,[id+'Phase']:phase,[id+'Forecast']:m},
+      run:(r,list)=>r.environmentChart(id,list,a,b,unit)
+     }))
+    }))));
+   }
+  }
+  return chapters;
+ }
+ async function exportResults(list,progress=()=>{}){
+  if(!window.Chart)throw Error('Chart library unavailable. Please reload.');
+  const contents=[{title:state.vehicles.size===1?'Test results and limits':'Results by vehicle',page:2}];
   const root=$('dashboardPanel'),models=[...state.vehicles],single=models.length===1;
-  const pages=[],sheet=document.createElement('canvas'),W=1000,H=1414;
+  const pages=[null],sheet=document.createElement('canvas'),W=1414,H=1000;
   sheet.width=W*2;sheet.height=H*2;
   const ctx=sheet.getContext('2d',{alpha:false});
   ctx.scale(2,2);
@@ -142,21 +196,46 @@
    ctx.fillStyle=color;ctx.textAlign=align;ctx.font=(bold?'bold ':'')+size+'px Arial, sans-serif';
    ctx.fillText(String(value),x,y,max);
   }
-  function start(title){
-   rect(0,0,W,H,'white');rect(0,0,W,10,green);
-   write('BAMCO   /   EMISSION TEST ENGINEERING',50,55,17,green,true);
-   write(state.preview?'SAMPLE DATA':'TEST REPORT',950,55,16,muted,true,250,'right');
-   write(title,50,106,33,ink,true);
-   write(name,50,145,20,green,true,580);
-   write(range,950,145,18,muted,false,310,'right');
-   rect(50,165,900,2,'#d7e5df');
+  const palette=['#176653','#256580','#675590','#915b20','#106e76'];
+  const pad=n=>String(n).padStart(2,'0');
+  // Stroked 24-unit symbols keep the chapter key consistent in all viewers.
+  function icon(title,x,y,size,color){
+   const paths=[
+    ['cycles','M4 20V12H7V20Z M11 20V4H14V20Z M18 20V8H21V20Z'],
+    ['Mass','M5 8H19L22 21H2Z M9 5A3 3 0 1 1 15 5A3 3 0 1 1 9 5 M9 14H15'],
+    ['Grades','M3 4H21L18 8H3Z M3 11H16L13 15H3Z M3 18H11L9 21H3Z'],
+    ['trend','M3 3V21H22 M6 16L11 10L15 13L22 5 M16 5H22V11'],
+    ['Mileage','M3 18A10 10 0 1 1 21 18Z M12 15L17 9 M6 12H7 M12 6V7'],
+    ['Mean','M2 12H6L10 4L14 20L18 12H22'],
+    ['Temperature','M9 14V5A3 3 0 0 1 15 5V14A5 5 0 1 1 9 14 M12 17V9 M18 5H21 M18 9H20'],
+    ['humidity','M12 2C10 6 4 11 4 15A8 8 0 0 0 20 15C20 11 14 6 12 2Z M8 15Q8 18 11 19'],
+    ['pressure','M2 8H15A3 3 0 1 0 12 5 M2 12H20A2 2 0 1 1 18 14 M4 16H11A3 3 0 1 1 8 19'],
+    ['','M6 4H3V22H21V4H18 M8 2H16V6H8Z M7 12L11 16L17 10']
+   ];
+   ctx.save();ctx.translate(x,y);ctx.scale(size/24,size/24);
+   ctx.strokeStyle=color;ctx.lineWidth=1.8;ctx.lineCap='round';ctx.lineJoin='round';
+   ctx.stroke(new Path2D(paths.find(([key])=>title.includes(key))[1]));ctx.restore();
   }
-  function finish(){
-   rect(50,1346,900,2,'#d7e5df');
-   write('BAM Automotive    /    Generated '+date,50,1380,15,muted);
-   write('PAGE  '+String(pages.length+1).padStart(2,'0'),950,1380,15,green,true,160,'right');
-   const jpeg=atob(sheet.toDataURL('image/jpeg',.95).split(',')[1]);
-   pages.push(Uint8Array.from(jpeg,c=>c.charCodeAt(0)));
+  function start(title,chapter=1,tag=''){
+   const accent=palette[chapter%palette.length];
+   rect(0,0,W,H,'white');rect(0,0,W,7,accent);
+   rect(50,29,66,66,accent);icon(title,65,44,36,'white');
+   write('BAMCO    /    EMISSION TEST ENGINEERING     •     '+(state.preview?'SAMPLE DATA':'CHAPTER  '+pad(chapter)),139,49,15,accent,true);
+   write(title,138,91,34,ink,true,865);
+   write(tag,1364,84,29,accent,true,340,'right');
+   write(name,50,136,18,ink,true,890);
+   write(range+'    ·    Solar Hijri',1364,136,17,muted,false,400,'right');
+   rect(50,154,1314,2,'#d7e5df');
+  }
+  async function finish(index=pages.length){
+   if(index){
+    rect(50,945,1314,2,'#d7e5df');
+    write('BAM Automotive    /    '+date,50,978,16,muted);
+    write('Contents   ↗',706,978,16,green,true,200,'center');
+    write('PAGE   '+pad(index+1),1364,978,16,green,true,160,'right');
+   }
+   pages[index]=await new Promise((resolve,reject)=>sheet.toBlob(
+    blob=>blob&&blob.type==='image/jpeg'?resolve(blob):reject(Error('Could not encode report page.')),'image/jpeg',.91));
   }
   const status=r=>window.EmissionRegisterMath?.result(r)||'Not assessed';
   const count=rows=>{
@@ -166,8 +245,8 @@
   const labels=['Total tests','Passed','Failed','Unknown'],colors=[ink,green,red,muted];
   start(single?'Emission test results':'Vehicle comparison');
   count(list).forEach((value,i)=>{
-   const x=50+i*228;
-   rect(x,190,216,94,[pale,'#e1f4eb','#fbecee','#eff2f5'][i]);
+   const x=50+i*332;
+   rect(x,190,318,94,[pale,'#e1f4eb','#fbecee','#eff2f5'][i]);
    write(labels[i],x+16,220,17,colors[i],true);
    write(value,x+16,267,34,colors[i],true);
   });
@@ -177,73 +256,163 @@
   function heading(){
    write(single?'Distance to Emission Limit':'Results by vehicle',50,y,22,ink,true);
    y+=18;
-   rect(50,y,900,42,ink);
+   rect(50,y,1314,42,ink);
    const titles=single?['Test ID','Test Date','Result',...GAS]:['Commercial Name',...labels];
-   const columns=single?[60,295,402,490,620,750,880]:[60,460,595,730,865];
+   const columns=single?[65,394,535,714,900,1086,1272]:[65,600,820,1040,1260];
    titles.forEach((v,i)=>write(v,columns[i],y+27,16,'white',true,300,i?'center':'left'));
    y+=44;
   }
   heading();
   const items=single?list:models;
-  items.forEach((r,index)=>{
-   if(y+54>1280){finish();start(single?'Emission test results  /  continued':'Vehicle comparison  /  continued');y=210;heading()}
-   rect(50,y,900,52,index%2?'#f4f7f6':'#fafcfb');
+  for(const [index,r] of items.entries()){
+   if(y+54>902){await finish();start(single?'Emission test results  /  continued':'Vehicle comparison  /  continued');y=210;heading()}
+   rect(50,y,1314,52,index%2?'#f4f7f6':'#fafcfb');
    if(single){
-    write(r.id,60,y+32,15,ink,true,177);
-    write(r.date||'—',295,y+32,16,ink,false,102,'center');
+    write(r.id,65,y+32,16,ink,true,252);
+    write(r.date||'—',394,y+32,17,ink,false,125,'center');
     const v=status(r),key=v==='Pass'?1:v==='Fail'?2:3;
-    write(key===3?'Unknown':v,400,y+32,15,colors[key],true,75,'center');
+    write(key===3?'Unknown':v,535,y+32,16,colors[key],true,110,'center');
     GAS.forEach((p,i)=>{
      const el=document.createElement('tr');el.innerHTML=distanceCell(r,p);
-     const cell=el.firstElementChild,x=490+i*130;
+     const cell=el.firstElementChild,x=714+i*186;
      const [bg,fg]=({ok:['#def2e6',green],near:['#fff0c9','#815400'],over:['#f8d9da',red],unknown:['#eef2ef',muted]})[cell.className];
-     rect(x-63,y,126,52,bg);
+     rect(x-90,y,180,52,bg);
      const lines=cell.children.length?[...cell.children].map(c=>c.textContent):[cell.textContent];
-     lines.forEach((t,j)=>write(t,x,y+(lines.length===1?32:21+j*21),j?14:15,fg,!j,118,'center'));
+     lines.forEach((t,j)=>write(t,x,y+(lines.length===1?32:21+j*21),j?15:16,fg,!j,169,'center'));
     });
    }else{
     write(r,60,y+33,18,ink,true,325);
-    count(list.filter(row=>row.model===r)).forEach((v,i)=>write(v,460+i*135,y+33,19,colors[i],true,110,'center'));
+    count(list.filter(row=>row.model===r)).forEach((v,i)=>write(v,600+i*220,y+33,19,colors[i],true,110,'center'));
    }
    y+=54;
-  });
-  write(single?'Positive margin = below limit. Negative margin = above limit. Result follows the Test Register.':'Results follow the Test Register. Each vehicle uses its own test sequence.',50,y+30,16,muted);
-  finish();
-  // Redraw at a fixed size so paper output does not depend on the screen width.
-  let cursor=0;
-  for(const box of root.querySelectorAll('.chart-box')){
-   const card=box.closest('.dashboard-card');
-   const heading=card.querySelector('h3').textContent;
-   const unit=box.closest('.dashboard-unit-chart')?.querySelector('strong')?.textContent;
-   const controls=[...card.querySelectorAll('select')].map(el=>el.selectedOptions[0]?.textContent).filter(Boolean);
-   const lines=(box.nextElementSibling?.textContent||'').split('\n').filter(Boolean);
-   const height=510+24*Math.min(lines.length,18);
-   if(!cursor||cursor+height>1330){
-    if(cursor)finish();
-    start('Engineering charts');cursor=192;
-   }
-   rect(50,cursor,900,70,pale);
-   write(heading+(unit?'   /   '+unit:''),66,cursor+29,20,ink,true,870);
-   write(controls.join('   ·   '),66,cursor+55,16,green,false,870);
-   const canvas=box.querySelector('canvas'),source=charts.find(c=>c.canvas===canvas);
-   if(source){
-    const target=document.createElement('canvas');target.width=900;target.height=392;
-    const cfg=source.config;
-    const copy=new Chart(target,{type:cfg.type,data:Chart.helpers.clone(cfg.data),plugins:cfg.plugins,
-     options:{...Chart.helpers.clone(cfg.options),responsive:false,animation:false,events:[],devicePixelRatio:2}});
-    try{ctx.drawImage(target,50,cursor+78,900,392)}finally{copy.destroy()}
-   }else write(box.textContent.trim()||'No chart data available.',65,cursor+130,18,muted);
-   cursor+=484;
-   for(const line of lines){
-    if(cursor>1310){finish();start(heading+'  /  continued');cursor=210}
-    const marked=/^[✓✕] /.test(line);
-    if(marked)write(line[0],60,cursor,19,line[0]==='✓'?green:red,true,22);
-    write(marked?line.slice(2):line,marked?86:60,cursor,16,muted,false,marked?854:880);cursor+=24;
-   }
-   cursor+=26;
   }
-  if(cursor)finish();
-  const blob=reportPDF(pages,sheet.width,sheet.height);
+  write(single?'Positive margin = below limit. Negative margin = above limit. Result follows the Test Register.':'Results follow the Test Register. Each vehicle uses its own test sequence.',50,y+30,16,muted);
+  await finish();
+  const chapters=reportPlan(single),total=chapters.reduce((n,c)=>n+c.groups.length,0);
+  let done=0;
+  const snapshot={...state,vehicles:new Set(models)};
+  const target=document.createElement('canvas');
+  for(const [index,chapter] of chapters.entries()){
+   const number=index+2,accent=palette[number%palette.length];
+   contents.push({title:chapter.title,page:pages.length+1,info:chapter.groups.length+' sections'});
+   const missing=[];
+   for(const group of chapter.groups){
+    const frames=group.plots.map(plot=>{
+     const frame={id:plot.id,notes:[]};
+     plot.run(chartRenderer({...snapshot,...plot.options},frame),list);
+     return frame;
+    });
+    if(!frames.some(f=>f.config)){
+     missing.push(group.title);
+     progress(Math.round(++done/total*100));
+     continue;
+    }
+    const perPage=models.length<=2?3:models.length<=6?2:1;
+    for(let offset=0;offset<group.plots.length;offset+=perPage){
+     const plots=group.plots.slice(offset,offset+perPage);
+     start(chapter.title,number,group.title);
+     const slot=Math.floor(774/plots.length);
+     let overflow=[];
+     for(const [i,plot] of plots.entries()){
+      const top=172+i*slot;
+      const frame=frames[offset+i];
+      rect(50,top,268,slot-14,'#eff5f5');rect(50,top,5,slot-14,accent);
+      write(pad(offset+i+1)+'   /   '+pad(group.plots.length),72,top+30,15,accent,true);
+      write(plot.label,72,top+64,20,ink,true,225);
+      const lines=frame.notes;
+      const available=Math.floor((slot-100)/65);
+      const limit=lines.length>available?available-1:available;
+      lines.slice(0,limit).forEach((line,j)=>{
+       const y=top+99+j*65;
+       const marked=/^[✓✕] /.test(line);
+       const color=marked?(line[0]==='✓'?green:red):muted;
+       const match=line.match(/Pearson r = ([-.\d]+)/);
+       const model=single?'':line.replace(/^[✓✕] /,'').split(' · ')[0];
+       rect(72,y-15,220,1,'#d1e1e2');
+       write((model?model+'    /    ':'')+(match?'r = '+match[1]:'Pearson r unavailable'),72,y+10,16,ink,true,226);
+       write(marked?(line[0]==='✓'?'✓  Significant':'✕  Not significant'):'—  Test unavailable',72,y+34,16,color,true,226);
+      });
+      if(lines.length>limit){
+       write('More results on next page',72,top+114+limit*65,15,muted,false,224);
+       overflow.push(...lines.slice(limit).map(line=>plot.label+'    /    '+line));
+      }
+      if(!lines.length)write(frame.config?'Test sequence':'No measurements',72,top+113,16,muted);
+      const h=slot-22;
+      if(frame.config){
+       target.width=1030;target.height=h;
+       const config=frame.config;
+       Object.assign(config.options,{responsive:false,animation:false,events:[],devicePixelRatio:2});
+       const copy=new Chart(target,config);
+       try{ctx.drawImage(target,334,top+3,1030,h)}finally{copy.destroy()}
+      }else{
+       rect(334,top+3,1030,h,'#fafbfc');
+       write('No valid measurements for this selection.',849,top+h/2,18,muted,false,800,'center');
+      }
+     }
+     await finish();
+     while(overflow.length){
+      start(chapter.title,number,group.title);
+      overflow.splice(0,25).forEach((line,i)=>write(line,50,203+i*28,17,ink,false,1300));
+      await finish();
+     }
+    }
+    progress(Math.round(++done/total*100));
+   }
+   if(missing.length){
+    start(chapter.title,number,'Data availability');
+    write('No valid measurements',50,221,28,ink,true);
+    write('These options have no matching observations in the applied vehicle and date filters.',50,265,19,muted);
+    write(chapter.groups[0].plots.map(plot=>plot.label).join('     /     '),50,315,18,green,true);
+    missing.forEach((title,i)=>{
+     const x=50+(i%2)*660,y=352+Math.floor(i/2)*69;
+     rect(x,y,645,56,pale);write(title,x+18,y+35,18,ink,true,610);
+    });
+    await finish();
+   }
+  }
+  target.width=target.height=1;
+  // The cover doubles as a linked chapter directory.
+  rect(0,0,W,H,'#f6f9f8');rect(0,0,592,H,'#102e3b');
+  rect(0,0,592,9,'#52d3ab');
+  write('BAMCO',54,85,32,'white',true);
+  write('ENGINEERING    /    '+(state.preview?'SAMPLE DATA':date),55,122,16,'#9cc9c8',true);
+  // A continuous contour motif, independent of the test data.
+  ctx.save();ctx.beginPath();ctx.rect(0,140,592,218);ctx.clip();
+  for(let j=0;j<20;j++){
+   ctx.beginPath();ctx.moveTo(-20,283+j*3);
+   ctx.bezierCurveTo(172,318-j*8,253,86+j*13,397,220+j*5);
+   ctx.bezierCurveTo(485,300+j*3,527,221-j*4,610,175+j*3);
+   ctx.strokeStyle=j%5===0?'#64dbb5':'#28727a';ctx.lineWidth=j%5===0?2.3:1.2;ctx.stroke();
+  }
+  ctx.restore();
+  write(single?'Emission test':'Vehicle',50,427,62,'white',true,493);
+  write(single?'report':'comparison',50,493,62,'#76e0bc',true,493);
+  write(name,54,557,24,'white',true,485);
+  write(range+'    ·    Solar Hijri',54,598,18,'#c7dce0',false,490);
+  count(list).forEach((v,i)=>{
+   const x=54+(i%2)*253,y=668+Math.floor(i/2)*139;
+   rect(x,y,222,3,['#8cb9d3','#65dbb0','#ff9690','#bccbd5'][i]);
+   write(v,x,y+58,43,'white',true);
+   write(labels[i],x,y+92,19,'#e1edee');
+  });
+  write('Contents',646,87,42,ink,true);
+  write(pages.length+'   /   PAGES',1358,84,17,green,true,200,'right');
+  write('Select a chapter to open it',648,124,17,muted);
+  contents.forEach((entry,i)=>{
+   const top=151+i*70,accent=palette[(i+1)%palette.length];
+   rect(644,top,718,64,'white');rect(644,top,4,64,accent);
+   icon(entry.title,665,top+18,27,accent);
+   write(pad(i+1),714,top+40,16,accent,true);
+   write(entry.title,762,top+40,19,ink,true,490);
+   write('p. '+pad(entry.page),1335,top+40,18,accent,true,86,'right');
+  });
+  write('Pearson correlation   /   Two-sided test at 5%',648,906,18,ink,true);
+  write('✓  Significant',648,946,17,green,true);
+  write('✕  Not significant',832,946,17,red,true);
+  write('—  Test unavailable',1060,946,17,muted,true);
+  await finish(0);
+  const blob=reportPDF(pages,sheet.width,sheet.height,contents);
+  sheet.width=sheet.height=1;
   const link=document.createElement('a');link.href=URL.createObjectURL(blob);
   link.download='BAMCO_Emission_'+(single?models[0]:'Comparison').replace(/[^\p{L}\d_-]+/gu,'_')+'_'+date.replaceAll('/','-')+'.pdf';
   document.body.append(link);link.click();link.remove();
@@ -254,7 +423,7 @@
   const over=list.filter(r=>ALL.some(p=>{const v=phaseValue(r,p,'combined'),l=limitValue(r,p);return v!=null&&l>0&&v>l})).length;
   const envValid=list.filter(r=>r.temp1>=20&&r.temp1<=30&&r.temp2>=20&&r.temp2<=30&&r.humidity1>5.5&&r.humidity1<=12.2&&r.humidity2>5.5&&r.humidity2<=12.2).length;
   root.innerHTML=(state.preview?'<div class="dashboard-demo-notice">Preview mode uses the bundled sample record. Open this module from BAMCO Task Management for live central data.</div>':'')+
-   '<section class="dashboard-filter-bar"><div class="dashboard-filter-grid">'+vehiclePicker()+'<label>From Solar Date<input id="dfFrom" inputmode="numeric" placeholder="1405/01/01" value="'+esc(state.pendingFrom)+'"></label><label>To Solar Date<input id="dfTo" inputmode="numeric" placeholder="1405/12/29" value="'+esc(state.pendingTo)+'"></label><div class="dashboard-filter-actions"><button class="btn" id="applyDashboardFilters">Apply</button><button class="btn" id="resetDashboardFilters">Reset</button>'+(list.length?'<button class="btn" id="exportResultsPDF" title="Download applied dashboard results" disabled>Export PDF</button>':'')+'</div></div></section>'+
+   '<section class="dashboard-filter-bar"><div class="dashboard-filter-grid">'+vehiclePicker()+'<label>From Solar Date<input id="dfFrom" inputmode="numeric" placeholder="1405/01/01" value="'+esc(state.pendingFrom)+'"></label><label>To Solar Date<input id="dfTo" inputmode="numeric" placeholder="1405/12/29" value="'+esc(state.pendingTo)+'"></label><div class="dashboard-filter-actions"><button class="btn" id="applyDashboardFilters">Apply</button><button class="btn" id="resetDashboardFilters">Reset</button>'+(list.length?'<button class="btn" id="exportResultsPDF" title="Download all chart options and forecast methods for the applied filters" disabled>Export PDF</button>':'')+'</div></div></section>'+
    (state.vehicles.size?'<div class="dashboard-kpis">'+[['Filtered Tests',list.length],['Vehicles',new Set(list.map(r=>r.model)).size],['Tests Above a Limit',over],['Environment Valid',envValid],['Categories',new Set(list.map(r=>r.category).filter(Boolean)).size]].map((x,i)=>'<div class="dashboard-kpi '+(i===2&&over?'alert':'')+'"><span>'+x[0]+'</span><strong>'+x[1]+'</strong></div>').join('')+'</div>':'')+
    (list.length?sectionsHTML(list):'<div class="dashboard-empty">'+(state.vehicles.size?'No tests match the selected vehicle and Solar Hijri date range.':'Select a Commercial Name above to display charts.')+'</div>');
   bind();if(list.length){const first=root.querySelector('canvas');requestAnimationFrame(()=>{if(first?.isConnected){
@@ -263,8 +432,8 @@
    button.disabled=false;
    button.onclick=()=>{
     button.disabled=true;button.textContent='Preparing…';
-    requestAnimationFrame(()=>{
-     try{exportResults(list)}catch(error){console.error(error);alert('PDF export failed. '+error.message)}
+    requestAnimationFrame(async ()=>{
+     try{await exportResults(list,n=>{button.textContent='PDF '+n+'%'})}catch(error){console.error(error);alert('PDF export failed. '+error.message)}
      finally{button.disabled=false;button.textContent='Export PDF'}
     });
    };
@@ -291,7 +460,9 @@
   const controls={phasePollutant:'phasePollutant',trendPollutant:'trendPollutant',mileagePollutant:'mileagePollutant',temperaturePollutant:'temperaturePollutant',ecuPollutant:'ecuPollutant',forecastMethod:'forecast',mileageForecastMethod:'mileageForecast',temperatureForecastMethod:'temperatureForecast',gradeForecastMethod:'gradeForecast',massForecastMethod:'massForecast',...Object.fromEntries(['temperatureEnvironment','humidityEnvironment','pressureEnvironment'].flatMap(id=>[[id+'Pollutant',id+'Pollutant'],[id+'Phase',id+'Phase'],[id+'Forecast',id+'Forecast']]))};
   for(const [id,key] of Object.entries(controls)){if($(id))$(id).onchange=e=>{const top=window.scrollY;state[key]=e.target.value;render();requestAnimationFrame(()=>{$(id)?.focus({preventScroll:true});window.scrollTo(0,top)})}}
  }
- function emptyCanvas(id,message='Insufficient data to draw this chart.'){const canvas=$(id);if(canvas)canvas.parentElement.innerHTML='<div class="dashboard-chart-empty">'+esc(message)+'</div>'}
+ function draw(list){chartRenderer(state).draw(list)}
+ function chartRenderer(state,frame=null){
+ function emptyCanvas(id,message='Insufficient data to draw this chart.'){if(frame)return;const canvas=$(id);if(canvas)canvas.parentElement.innerHTML='<div class="dashboard-chart-empty">'+esc(message)+'</div>'}
  function rangeBand(min,max,label){return {id:'band'+min+max+label,afterDraw(chart){const y=chart.scales.y;if(!y)return;const top=y.getPixelForValue(max),bottom=y.getPixelForValue(min),area=chart.chartArea,ctx=chart.ctx;ctx.save();ctx.fillStyle='#5ca67d1d';ctx.fillRect(area.left,top,area.right-area.left,bottom-top);ctx.strokeStyle='#4d9a70';ctx.setLineDash([5,4]);for(const py of [top,bottom]){ctx.beginPath();ctx.moveTo(area.left,py);ctx.lineTo(area.right,py);ctx.stroke()}ctx.fillStyle='#347754';ctx.font='11px "Times New Roman"';ctx.fillText(label,area.left+5,top+13);ctx.restore()}}}
  function limitLines(entries,unit){
   const lines=[];for(const entry of entries){if(entry.value==null||lines.some(x=>x.value===entry.value))continue;lines.push(entry)}
@@ -304,12 +475,13 @@
   chart.data.datasets.forEach((dataset,i)=>{if(!chart.isDatasetVisible(i))return;for(const point of dataset.data){if(!point?.forecastPoint)continue;const px=x.getPixelForValue(point.x),py=y.getPixelForValue(point.y),gradient=ctx.createRadialGradient(px,py,3,px,py,17);gradient.addColorStop(0,'rgba(214,40,40,.28)');gradient.addColorStop(1,'rgba(214,40,40,0)');ctx.fillStyle=gradient;ctx.beginPath();ctx.arc(px,py,17,0,Math.PI*2);ctx.fill();}});ctx.restore();
  }}}
  function make(id,type,labels,datasets,unit,extra={}){
+  if(frame?.id&&frame.id!==id)return;
   const valid=datasets.some(d=>Array.isArray(d.data)&&d.data.some(v=>v!=null&&(typeof v!=='object'||(v.x!=null&&v.y!=null))));if(!valid)return emptyCanvas(id);
   if(!window.Chart)return emptyCanvas(id,'Chart library failed to load; please refresh.');
   const scales=extra.scales||{x:{grid:{display:false}},y:{beginAtZero:extra.beginAtZero!==false,title:{display:true,text:unit},grid:{color:'#e7eeea'}}};
   if(type!=='scatter'){scales.x??={};scales.x.ticks={...scales.x.ticks,display:false}}
   const font={family:'Times New Roman',size:12};for(const axis of Object.values(scales)){if(!axis||typeof axis!=='object')continue;axis.ticks={...axis.ticks,font:{...font,...axis.ticks?.font}};axis.title={...(axis.title||{}),font}}
-  const chart=new Chart($(id),{type,data:{labels,datasets:datasets.map((d,i)=>({borderWidth:2,tension:.22,pointRadius:type==='scatter'?4:3,backgroundColor:d.backgroundColor||COLORS[i%COLORS.length],borderColor:d.borderColor||COLORS[i%COLORS.length],...d}))},options:{responsive:true,maintainAspectRatio:false,animation:false,devicePixelRatio:Math.min(window.devicePixelRatio||1,1.5),events:['click'],interaction:{mode:'nearest',intersect:true},plugins:{legend:{onClick:()=>{},display:extra.showLegend!==false,position:'bottom',labels:{usePointStyle:true,boxWidth:8,font}},tooltip:{filter:item=>!item.dataset.regression,backgroundColor:'#173b38',padding:11,cornerRadius:8,titleFont:font,bodyFont:font,callbacks:{
+  const config={type,data:{labels,datasets:datasets.map((d,i)=>({borderWidth:2,tension:.22,pointRadius:type==='scatter'?4:3,backgroundColor:d.backgroundColor||COLORS[i%COLORS.length],borderColor:d.borderColor||COLORS[i%COLORS.length],...d}))},options:{responsive:true,maintainAspectRatio:false,animation:false,devicePixelRatio:Math.min(window.devicePixelRatio||1,1.5),events:['click'],interaction:{mode:'nearest',intersect:true},plugins:{legend:{onClick:()=>{},display:extra.showLegend!==false,position:'bottom',labels:{usePointStyle:true,boxWidth:8,font}},tooltip:{filter:item=>!item.dataset.regression,backgroundColor:'#173b38',padding:11,cornerRadius:8,titleFont:font,bodyFont:font,callbacks:{
    title(items){const item=items[0];return item?.dataset.meta?.[item.dataIndex]?.id||item?.label||''},
    label(c){
     const meta=c.dataset.meta?.[c.dataIndex],lines=[c.dataset.label+': '+(id.startsWith('gradeChart')&&state.vehicles.size>1?[...EmissionGrades.grades,'Above G+'][c.parsed.y]:fmt(c.parsed.y,5))+(unit?' '+unit:'')];
@@ -321,7 +493,9 @@
     if(meta?.limit!=null)lines.push('Limit: '+fmt(meta.limit,4)+' '+UNIT[meta.pollutant]);
     return lines;
    }
-  }}},scales,...extra.options},plugins:[...(extra.plugins||[]),forecastHalos()]});charts.push(chart);return chart;
+  }}},scales,...extra.options},plugins:[...(extra.plugins||[]),forecastHalos()]};
+  if(frame){frame.config=config;return}
+  const chart=new Chart($(id),config);charts.push(chart);return chart;
  }
  function meta(r,p){return {id:r.id,date:r.date,vehicle:r.model,category:r.category,pollutant:p,limit:p?limitValue(r,p):null}}
  function thinBars(id,list,p,phase,label){
@@ -332,6 +506,7 @@
  function average(values){const a=values.filter(v=>v!=null);return a.length?a.reduce((s,v)=>s+v,0)/a.length:null}
  function chronological(list){return list.slice().sort((a,b)=>a.date.localeCompare(b.date,'en')||a.id.localeCompare(b.id,'en'))}
  function fitNote(id,notes){
+  if(frame){if(!frame.id||id===frame.id)frame.notes=notes;return}
   if(!$(id))return;const box=$(id).closest('.chart-box');
   const note=document.createElement('div');
   note.style.cssText='white-space:pre-line;font-size:13px;line-height:1.75;padding:10px;color:#234843;background:#f2f7f6;border-radius:8px;margin-top:8px';
@@ -467,6 +642,8 @@
   make(id,'scatter',[],datasets,unit,{scales:{x:{type:'linear',title:{display:true,text:axis},grid:{display:false}},y:{beginAtZero:false,suggestedMin:min-padding,suggestedMax:max+padding,title:{display:true,text:unit},grid:{color:'#e7eeea'}}}});fitNote(id,notes);
  }
 
+ return {draw,thinBars,drawMass,drawGrades,drawTrend,scatterByVehicle,environmentChart,chronological};
+ }
  let refreshPromise=null,lastFetch=0,lastSignature='',rendered=false;
  async function refresh(force=false){
   const root=$('dashboardPanel');if(!root||!window.BamcoCentral?.ready())return;if(refreshPromise)return refreshPromise;if(!force&&state.loaded&&Date.now()-lastFetch<30000)return;
