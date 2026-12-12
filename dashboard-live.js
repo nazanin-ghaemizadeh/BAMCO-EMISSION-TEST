@@ -243,6 +243,68 @@
    return [rows.length,passed,failed,rows.length-passed-failed];
   };
   const labels=['Total tests','Passed','Failed','Unknown'],colors=[ink,green,red,muted];
+  function face(key,x,y,size=36){
+   const color=colors[key];
+   ctx.save();ctx.translate(x-size/2,y-size/2);ctx.scale(size/40,size/40);
+   ctx.strokeStyle=color;ctx.lineWidth=2.2;ctx.lineCap='round';
+   const circle=(cx,cy,r)=>{ctx.beginPath();ctx.arc(cx,cy,r,0,Math.PI*2);ctx.fill()};
+   ctx.fillStyle=['', '#e1f4eb','#ffe5e6','#e9eef2'][key];
+   circle(20,20,17);ctx.stroke();ctx.fillStyle=color;
+   if(key===3){
+    ctx.stroke(new Path2D('M14 15a6 6 0 1 1 9 5q-3 1-3 4'));circle(20,29,1.7);
+   }else{
+    circle(14,key===1?16:18,1.8);circle(26,key===1?16:18,1.8);
+    ctx.stroke(new Path2D(key===1?'M11 23Q20 34 29 23':'M11 14L16 15 M24 15L29 14 M12 29Q19 21 26 29'));
+    if(key===2)ctx.fill(new Path2D('M29 20Q23 29 29 29Q35 29 29 20Z'));
+   }
+   ctx.restore();
+  }
+  async function introduction(number,entry,sections,description){
+   const accent=palette[number%palette.length];
+   rect(0,0,W,H,'white');rect(0,0,W,340,'#102e3b');rect(0,0,18,340,accent);
+   write('BAMCO     /     EMISSION TEST ENGINEERING',60,68,18,'#8ee1c2',true);
+   write('CHAPTER    '+pad(number),60,148,23,'#b3d4d7',true);
+   write(entry.title,57,232,55,'white',true,1080);
+   write(description,60,294,21,'#c7dde1',false,1090);
+   rect(1180,94,152,152,accent);icon(entry.title,1211,125,90,'white');
+   write(name,58,397,24,ink,true,835);
+   write(range+'    ·    Solar Hijri',1355,397,18,muted,false,420,'right');
+   rect(58,425,1298,2,'#d7e5df');
+   if(number===1){
+    write('Test outcomes',58,500,29,ink,true);
+    const totals=count(list);
+    for(let i=1;i<=3;i++){
+     const x=58+(i-1)*436;
+     rect(x,543,416,158,pale);face(i,x+68,622,78);
+     write(labels[i],x+135,604,22,colors[i],true);
+     write(totals[i],x+135,663,44,ink,true);
+    }
+    write(single?'Positive margins are below the limit. Negative margins exceed it.':'Each vehicle is assessed against its own applicable limits.',58,796,22,ink,true);
+    write('Results follow the Test Register. Unknown indicates that no final assessment is available.',58,841,19,muted);
+   }else{
+    write('In this chapter',58,485,26,ink,true);
+    write(sections.reduce((sum,row)=>sum+row.count,0)+' CHARTS',1355,485,17,accent,true,230,'right');
+    sections.forEach(({title,page},i)=>{
+     const x=58+(i%2)*656,y=515+Math.floor(i/2)*51;
+     rect(x,y,638,44,'#eff5f5');rect(x,y,5,44,accent);
+     write(title,x+22,y+29,18,ink,true,489);
+     write('p. '+pad(page),x+614,y+29,17,accent,true,105,'right');
+    });
+   }
+   await finish(entry.page-1);
+  }
+  const descriptions=[
+   'Compare pollutant measurements over the urban, extra-urban and combined cycles.',
+   'Track combined CO₂ emissions per kilogram of vehicle mass in running order.',
+   'Follow each vehicle’s CO₂ grade against its stage-specific thresholds.',
+   'Review combined emissions in test order and compare forecasts for the next test.',
+   'Explore the relationship between vehicle mileage and combined emissions.',
+   'Compare combined emissions with mean ambient air temperature.',
+   'Compare combined emissions with ambient air temperature in each cycle.',
+   'Compare combined emissions with absolute humidity in each cycle.',
+   'Compare combined emissions with barometric pressure in each cycle.'
+  ];
+  await introduction(1,contents[0],[],single?'Review individual test outcomes and margins relative to emission limits.':'Compare the registered test outcomes for the selected vehicles.');
   start(single?'Emission test results':'Vehicle comparison');
   count(list).forEach((value,i)=>{
    const x=50+i*332;
@@ -271,7 +333,7 @@
     write(r.id,65,y+32,16,ink,true,252);
     write(r.date||'—',394,y+32,17,ink,false,125,'center');
     const v=status(r),key=v==='Pass'?1:v==='Fail'?2:3;
-    write(key===3?'Unknown':v,535,y+32,16,colors[key],true,110,'center');
+    face(key,535,y+26,38);
     GAS.forEach((p,i)=>{
      const el=document.createElement('tr');el.innerHTML=distanceCell(r,p);
      const cell=el.firstElementChild,x=714+i*186;
@@ -293,23 +355,26 @@
   const snapshot={...state,vehicles:new Set(models)};
   const target=document.createElement('canvas');
   for(const [index,chapter] of chapters.entries()){
-   const number=index+2,accent=palette[number%palette.length];
-   contents.push({title:chapter.title,page:pages.length+1,info:chapter.groups.length+' sections'});
-   const missing=[];
+   const number=contents.length+1,accent=palette[number%palette.length];
+   const sections=[],entry={title:chapter.title,page:pages.length+1};
    for(const group of chapter.groups){
     const frames=group.plots.map(plot=>{
      const frame={id:plot.id,notes:[]};
      plot.run(chartRenderer({...snapshot,...plot.options},frame),list);
-     return frame;
-    });
-    if(!frames.some(f=>f.config)){
-     missing.push(group.title);
+     return {...frame,plot};
+    }).filter(frame=>frame.config);
+    if(!frames.length){
      progress(Math.round(++done/total*100));
      continue;
     }
+    if(!sections.length){
+     contents.push(entry);
+     pages.push(null); // Reserve the opener until the section page numbers are known.
+    }
+    sections.push({title:group.title,page:pages.length+1,count:frames.length});
     const perPage=models.length<=2?3:models.length<=6?2:1;
-    for(let offset=0;offset<group.plots.length;offset+=perPage){
-     const plots=group.plots.slice(offset,offset+perPage);
+    for(let offset=0;offset<frames.length;offset+=perPage){
+     const plots=frames.slice(offset,offset+perPage).map(frame=>frame.plot);
      start(chapter.title,number,group.title);
      const slot=Math.floor(774/plots.length);
      let overflow=[];
@@ -317,7 +382,7 @@
       const top=172+i*slot;
       const frame=frames[offset+i];
       rect(50,top,268,slot-14,'#eff5f5');rect(50,top,5,slot-14,accent);
-      write(pad(offset+i+1)+'   /   '+pad(group.plots.length),72,top+30,15,accent,true);
+      write(pad(offset+i+1)+'   /   '+pad(frames.length),72,top+30,15,accent,true);
       write(plot.label,72,top+64,20,ink,true,225);
       const lines=frame.notes;
       const available=Math.floor((slot-100)/65);
@@ -336,17 +401,14 @@
        write('More results on next page',72,top+114+limit*65,15,muted,false,224);
        overflow.push(...lines.slice(limit).map(line=>plot.label+'    /    '+line));
       }
-      if(!lines.length)write(frame.config?'Test sequence':'No measurements',72,top+113,16,muted);
+      if(!lines.length)write('Test sequence',72,top+113,16,muted);
       const h=slot-22;
-      if(frame.config){
+      {
        target.width=1030;target.height=h;
        const config=frame.config;
        Object.assign(config.options,{responsive:false,animation:false,events:[],devicePixelRatio:2});
        const copy=new Chart(target,config);
        try{ctx.drawImage(target,334,top+3,1030,h)}finally{copy.destroy()}
-      }else{
-       rect(334,top+3,1030,h,'#fafbfc');
-       write('No valid measurements for this selection.',849,top+h/2,18,muted,false,800,'center');
       }
      }
      await finish();
@@ -358,17 +420,7 @@
     }
     progress(Math.round(++done/total*100));
    }
-   if(missing.length){
-    start(chapter.title,number,'Data availability');
-    write('No valid measurements',50,221,28,ink,true);
-    write('These options have no matching observations in the applied vehicle and date filters.',50,265,19,muted);
-    write(chapter.groups[0].plots.map(plot=>plot.label).join('     /     '),50,315,18,green,true);
-    missing.forEach((title,i)=>{
-     const x=50+(i%2)*660,y=352+Math.floor(i/2)*69;
-     rect(x,y,645,56,pale);write(title,x+18,y+35,18,ink,true,610);
-    });
-    await finish();
-   }
+   if(sections.length)await introduction(number,entry,sections,descriptions[single?index:index+1]);
   }
   target.width=target.height=1;
   // The cover doubles as a linked chapter directory.
@@ -476,6 +528,7 @@
  }}}
  function make(id,type,labels,datasets,unit,extra={}){
   if(frame?.id&&frame.id!==id)return;
+  if(frame&&id.startsWith("gradeChart")&&!datasets.some(d=>d.data.some(p=>p?.y!=null&&!p.forecastPoint)&&!d.label.endsWith(" · Forecast")))return;
   const valid=datasets.some(d=>Array.isArray(d.data)&&d.data.some(v=>v!=null&&(typeof v!=='object'||(v.x!=null&&v.y!=null))));if(!valid)return emptyCanvas(id);
   if(!window.Chart)return emptyCanvas(id,'Chart library failed to load; please refresh.');
   const scales=extra.scales||{x:{grid:{display:false}},y:{beginAtZero:extra.beginAtZero!==false,title:{display:true,text:unit},grid:{color:'#e7eeea'}}};
