@@ -531,15 +531,7 @@
    };
   }})};rendered=true;
  }
- function bindHeader(){
-  const header=document.querySelector('.workspace-header');
-  if(!header)return;
-  const align=()=>document.documentElement.style.setProperty('--workspace-top',Math.ceil(header.getBoundingClientRect().height)+'px');
-  align();
-  if(window.ResizeObserver)new ResizeObserver(align).observe(header);
-  else window.addEventListener('resize',align);
- }
- bindHeader();
+
  function bind(){
 
   const nav=$('dashboardPanel').querySelector('.chapter-nav');
