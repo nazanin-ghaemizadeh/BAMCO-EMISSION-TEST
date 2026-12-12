@@ -10,7 +10,7 @@
  const FORECAST_COLOR='#d62828';
  const cycleSpecs=[['p1','Urban'],['p2','Extra Urban'],['combined','Combined']];
  const PHASE_COLORS={p1:'#24866a',p2:'#397fb5',combined:'#d27a2c'};
- const state={chapter:1,matrixPollutant:"CO",changePollutant:'NMHC',histogramPollutant:'NMHC',imrPollutant:'NOx',rows:[],vehicles:new Set(),pendingVehicles:new Set(),from:'',to:'',pendingFrom:'',pendingTo:'',phasePollutant:'CO',trendPollutant:'CO',mileagePollutant:'CO',temperaturePollutant:'CO',ecuPollutant:'ALL',forecast:'linear',mileageForecast:'linear',temperatureForecast:'linear',gradeForecast:'linear',massForecast:'linear',temperatureEnvironmentPhase:'p1',humidityEnvironmentPhase:'p1',pressureEnvironmentPhase:'p1',temperatureEnvironmentForecast:'linear',humidityEnvironmentForecast:'linear',pressureEnvironmentForecast:'linear',loaded:false,preview:false};
+ const state={chapter:1,matrixPollutant:"CO",tradeX:'NMHC',tradeY:'NOx',yearBoxPollutant:'ALL',changePollutant:'NMHC',histogramPollutant:'NMHC',imrPollutant:'NOx',rows:[],vehicles:new Set(),pendingVehicles:new Set(),from:'',to:'',pendingFrom:'',pendingTo:'',phasePollutant:'CO',trendPollutant:'CO',mileagePollutant:'CO',temperaturePollutant:'CO',ecuPollutant:'ALL',forecast:'linear',mileageForecast:'linear',temperatureForecast:'linear',gradeForecast:'linear',massForecast:'linear',temperatureEnvironmentPhase:'p1',humidityEnvironmentPhase:'p1',pressureEnvironmentPhase:'p1',temperatureEnvironmentForecast:'linear',humidityEnvironmentForecast:'linear',pressureEnvironmentForecast:'linear',loaded:false,preview:false};
  const charts=[];
  const $=id=>document.getElementById(id);
  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -231,29 +231,29 @@
   return {kind:'matrix',labels:columns.map(c=>c.label),cells,gasCount:gases.length,selection};
  }
 
- // Compare combined-cycle NMHC and NOx using paired observations only.
+ // Compare selected combined-cycle pollutants using paired observations only.
  const solarYear=r=>String(r.date||'').trim().match(/^([0-9]{4})(?:[/-]|$)/)?.[1]||null;
  const yearPalette=['#397fb5','#16765f','#d28743','#936db0','#c45d70','#329b94','#8c7b31','#60758a'];
  function yearKeys(list){return [...new Set(list.map(solarYear).filter(Boolean))].sort()}
- function tradeData(list){
+ function tradeData(list,xp='NMHC',yp='NOx'){
   const years=yearKeys(list);
   const points=list.flatMap(r=>{
-   const year=solarYear(r),x=phaseValue(r,'NMHC'),y=phaseValue(r,'NOx');
-   return year&&Number.isFinite(x)&&Number.isFinite(y)?[{year,x,y,lx:limitValue(r,'NMHC'),ly:limitValue(r,'NOx')}]:[];
+   const year=solarYear(r),x=phaseValue(r,xp),y=phaseValue(r,yp);
+   return year&&Number.isFinite(x)&&Number.isFinite(y)?[{year,x,y,lx:limitValue(r,xp),ly:limitValue(r,yp)}]:[];
   });
   if(!points.length)return null;
   const assessed=points.filter(p=>p.lx>0&&p.ly>0),both=assessed.filter(p=>p.x>p.lx&&p.y>p.ly).length;
-  const same=assessed.length>0&&assessed.every(p=>p.lx===assessed[0].lx&&p.ly===assessed[0].ly);
+  const common=key=>points.every(p=>p[key]>0&&p[key]===points[0][key])?points[0][key]:null;
   const fit=points.length>=3?EmissionRegression.analyze(points,'linear'):{};
-  return {kind:'trade',years,points,both,assessed:assessed.length,lx:same?assessed[0].lx:null,ly:same?assessed[0].ly:null,r:Number.isFinite(fit.r)?fit.r:null};
+  return {kind:'trade',xp,yp,years,points,both,assessed:assessed.length,lx:common('lx'),ly:common('ly'),r:Number.isFinite(fit.r)?fit.r:null};
  }
  function quantile(sorted,q){
   const at=(sorted.length-1)*q,lo=Math.floor(at),hi=Math.ceil(at);
   return sorted[lo]+(sorted[hi]-sorted[lo])*(at-lo);
  }
- function yearBoxData(list){
-  const years=yearKeys(list),boxes=[];
-  for(const [pi,p] of GAS.entries())for(const [yi,year] of years.entries()){
+ function yearBoxData(list,selection='ALL'){
+  const years=yearKeys(list),boxes=[],pollutants=selection==='ALL'?GAS:[selection];
+  for(const [pi,p] of pollutants.entries())for(const [yi,year] of years.entries()){
    const values=list.filter(r=>solarYear(r)===year).flatMap(r=>{
     const v=phaseValue(r,p),lim=limitValue(r,p);
     return Number.isFinite(v)&&lim>0?[100*v/lim]:[];
@@ -263,10 +263,10 @@
    const low=values.find(v=>v>=q1-1.5*iqr),high=values.slice().reverse().find(v=>v<=q3+1.5*iqr);
    boxes.push({p,pi,yi,year,n:values.length,q1,med,q3,low,high,outliers:values.filter(v=>v<low||v>high)});
   }
-  return boxes.length?{kind:'yearBox',years,boxes}:null;
+  return boxes.length?{kind:'yearBox',years,boxes,pollutants}:null;
  }
  function annualDetails(data){
-  if(data.kind==='trade')return [data.points.length+' paired tests',data.both+' above both limits out of '+data.assessed+' assessed',data.r==null?'Pearson r unavailable':'Pearson r = '+data.r.toFixed(2),data.lx==null?'No common limit pair':'NMHC limit '+fmt(data.lx,4)+', NOx limit '+fmt(data.ly,4)];
+  if(data.kind==='trade')return [data.points.length+' paired tests',data.both+' above both limits out of '+data.assessed+' assessed',data.r==null?'Pearson r unavailable':'Pearson r = '+data.r.toFixed(2),data.xp+' limit '+(data.lx??'N/A')+', '+data.yp+' limit '+(data.ly??'N/A')];
   return data.boxes.map(b=>b.p+' '+b.year+': n = '+b.n+', median '+percent(b.med)+', Q1 '+percent(b.q1)+', Q3 '+percent(b.q3)+', '+b.outliers.length+' outliers');
  }
 
@@ -362,9 +362,17 @@
     '<div class="insight-frame" style="border-top:0;border-radius:0 0 15px 15px"><canvas role="img" aria-label="'+titles.shares+' Stage '+stage+'" id="insight-shares'+stage+'"></canvas></div></div>'
    ).join('')+'</div></article>';
  }
+ function axisSelect(id,label,current){
+  return '<label class="chart-control">'+label+'<select id="'+id+'">'+ALL.map(p=>'<option value="'+p+'" '+(p===current?'selected':'')+'>'+p+'</option>').join('')+'</select></label>';
+ }
+ function boxSelect(){
+  const options=[['ALL','All regulated gases'],...GAS.map(p=>[p,p]),...ALL.filter(p=>!GAS.includes(p)).map(p=>[p,p])];
+  return '<label class="chart-control">Pollutant<select id="yearBoxPollutant">'+options.map(([p,label])=>'<option value="'+p+'" '+(p===state.yearBoxPollutant?'selected':'')+'>'+label+'</option>').join('')+'</select></label>';
+ }
  function insightCard(key){
-  return '<article class="dashboard-card '+(['trade','yearBox','change','histogram'].includes(key)?'':'wide')+'"><div class="dashboard-card-head"><h3>'+titles[key]+'</h3>'+
-   (key==='matrix'?'<div class="dashboard-card-actions">'+matrixControls()+'</div>':distributionKeys.includes(key)?'<div class="dashboard-card-actions">'+pollutantSelect(key+'Pollutant',state[key+'Pollutant'])+'</div>':'')+
+  const controls=key==='matrix'?matrixControls():key==='trade'?axisSelect('tradeX','X-axis pollutant',state.tradeX)+axisSelect('tradeY','Y-axis pollutant',state.tradeY):key==='yearBox'?boxSelect():distributionKeys.includes(key)?pollutantSelect(key+'Pollutant',state[key+'Pollutant']):'';
+  return '<article class="dashboard-card wide"><div class="dashboard-card-head"><h3>'+titles[key]+'</h3>'+
+   (controls?'<div class="dashboard-card-actions">'+controls+'</div>':'')+
    '</div><div class="insight-frame"><canvas role="img" aria-label="'+titles[key]+'" id="insight-'+key+'"></canvas>'+(key==='matrix'?matrixLegend():'')+'</div></article>';
  }
  function showInsight(key,data,stage=null){
@@ -373,7 +381,7 @@
    box.innerHTML='<div class="insight-empty">'+({
     shares:'No tests have both a valid CO₂ result and recorded grade limits.',
     pareto:'No results with an applicable emission limit.',
-    matrix:'Insufficient data for correlation.',trade:'No paired NMHC and NOx results with a valid Solar Hijri year.',yearBox:'No dated emission results with a valid limit.',change:'At least 10 valid observations are needed (5 on each side).',histogram:'No valid emission results.',imr:'At least 3 observations and 2 adjacent moving ranges are needed.'
+    matrix:'Insufficient data for correlation.',trade:'No paired results for the selected pollutants with a valid Solar Hijri year.',yearBox:'No dated emission results with a valid limit.',change:'At least 10 valid observations are needed (5 on each side).',histogram:'No valid emission results.',imr:'At least 3 observations and 2 adjacent moving ranges are needed.'
    })[key]+'</div>';
    return;
   }
@@ -425,7 +433,7 @@
 
   if(distributionKeys.includes(data.kind)){
    const d=data,p=d.p,measure=UNIT[p],red='#bb3849',blue='#397fb5',orange='#c47c26',green='#16765f',grey='#89999a';
-   const left=77*unit,right=width-24*unit,footer=height-18*unit;
+   const left=77*unit,right=width-24*unit;
    const val=v=>v==null?'N/A':String(+v.toPrecision(5));
    const span=(values,includeZero=true)=>{
     let lo=Math.min(...values,includeZero?0:Infinity),hi=Math.max(...values,includeZero?0:-Infinity);
@@ -452,9 +460,8 @@
     axisLabel(label,15*unit,(top+bottom)/2);
     return Y;
    }
-   function footerLine(message,y){text(message,left,y,12,ink,false,'left',right-left)}
    if(d.kind==='histogram'){
-    const top=46*unit,bottom=height-84*unit;
+    const top=46*unit,bottom=height-48*unit;
     legend([['At / below limit',green],['Above limit',red],['No limit',grey]]);
     const total=b=>b.ok+b.over+b.unknown;
     const Y=yAxis([0,...d.bins.map(total)],top,bottom,'Tests',true);
@@ -470,8 +477,6 @@
     }
     if(d.limit!=null){dashed(X(d.limit),top,X(d.limit),bottom,red);text('Limit '+val(d.limit),Math.min(right-2*unit,X(d.limit)+5*unit),top-8*unit,11,red,true,X(d.limit)>right-85*unit?'right':'left',100*unit)}
     text(p+' ('+measure+')',(left+right)/2,bottom+31*unit,13,ink,true);
-    footerLine(d.n+' tests · Modal bin: '+val(d.modal.lo)+'–'+val(d.modal.hi)+' ('+d.modalCount+') · Above limit: '+d.over,footer-19*unit);
-    footerLine(d.limit==null?'Colors use each test’s own limit; no common limit line.':'Colors reflect each test’s actual compliance; last bin includes right edge.',footer);
    }else{
     const N=d.rows.length,X=i=>left+(i-1)/Math.max(1,N-1)*(right-left);
     function ticks(bottom,label){
@@ -489,7 +494,7 @@
      });
     }
     if(d.kind==='change'){
-     const top=46*unit,bottom=height-84*unit;
+     const top=46*unit,bottom=height-48*unit;
      legend([[p,green],['Segment means',orange],['Legal limit',red,[6,4]]]);
      const Y=yAxis([...d.rows.filter(r=>r.v!=null).map(r=>r.v),d.limit??0],top,bottom,p+' ('+measure+')');
      if(d.limit!=null)dashed(left,Y(d.limit),right,Y(d.limit),red);
@@ -499,10 +504,8 @@
       dashed(mid,top,mid,bottom,ink,[2,3]);text('After test '+d.split,Math.min(mid+7*unit,right-4*unit),top+13*unit,12,ink,true,mid>right-100*unit?'right':'left',100*unit);
      }
      ticks(bottom,true);
-     footerLine(d.split==null?'No nonzero CUSUM candidate.':'Candidate after test '+d.split+' · Means: '+val(d.before)+' → '+val(d.after)+' '+measure,footer-19*unit);
-     footerLine('Exploratory CUSUM; at least 5 valid tests per segment. Not a significance test.',footer);
     }else{
-     const top=50*unit,firstBottom=height*.43,secondTop=height*.51,secondBottom=height-83*unit;
+     const top=50*unit,firstBottom=height*.43,secondTop=height*.51,secondBottom=height-48*unit;
      legend([['Center line',blue],['Control limits',orange,[2,3]],['Legal limit (I)',red,[6,4]],['Outside control',red]]);
      const Y=yAxis([...d.rows.filter(r=>r.v!=null).map(r=>r.v),d.upper,d.lower,d.limit??0],top,firstBottom,'I: '+p+' ('+measure+')');
      const M=yAxis([...d.ranges.filter(r=>r.v!=null).map(r=>r.v),d.mrUpper,0],secondTop,secondBottom,'MR: |Change| ('+measure+')');
@@ -512,9 +515,6 @@
      line(left,M(d.mr),right,M(d.mr),blue,2*unit);[0,d.mrUpper].forEach(v=>dashed(left,M(v),right,M(v),orange,[2,3]));
      series(d.rows,Y,v=>v<d.lower||v>d.upper);series(d.ranges,M,v=>v>d.mrUpper);
      ticks(firstBottom,false);ticks(secondBottom,true);
-     footerLine('I: CL '+val(d.center)+' · LCL '+val(d.lower)+' · UCL '+val(d.upper)+' · '+d.iSignals+' signals',footer-37*unit);
-     footerLine('MR: CL '+val(d.mr)+' · LCL 0 · UCL '+val(d.mrUpper)+' · '+d.mrSignals+' signals',footer-19*unit);
-     footerLine(d.n+' results / '+d.m+' adjacent ranges; missing values break the series. '+(d.n<20?'Preliminary limits.':'Limits estimated from selected tests.'),footer);
     }
    }
    ctx.restore();return;
@@ -522,7 +522,7 @@
 
   if(data.kind==='trade'||data.kind==='yearBox'){
    const trade=data.kind==='trade',years=data.years,red='#b94754';
-   const left=64*unit,right=width-24*unit,top=(43+Math.max(0,Math.ceil(years.length/4)-1)*24)*unit,bottom=height-91*unit;
+   const left=77*unit,right=width-24*unit,top=(43+Math.max(0,Math.ceil(years.length/4)-1)*24)*unit,bottom=height-48*unit;
    const color=i=>yearPalette[i%yearPalette.length];
    years.forEach((yr,i)=>{
     const x=left+(i%4)*(right-left)/4,y=(19+Math.floor(i/4)*24)*unit;
@@ -535,34 +535,34 @@
     return {lo:Math.floor(lo/step)*step,hi:Math.ceil(hi/step)*step,step};
    };
    const yValues=trade?data.points.map(p=>p.y).concat(data.ly??[]):data.boxes.flatMap(b=>[b.low,b.high,...b.outliers]);
+   const axisNumber=v=>String(+v.toPrecision(5));
    const yb=bounds(yValues,trade?0:100),Y=v=>bottom-(v-yb.lo)/(yb.hi-yb.lo)*(bottom-top);
    const xb=trade?bounds(data.points.map(p=>p.x).concat(data.lx??[])):null;
    const X=v=>left+(v-xb.lo)/(xb.hi-xb.lo)*(right-left);
    if(trade&&data.lx!=null&&data.ly!=null)rect(X(data.lx),top,right-X(data.lx),Y(data.ly)-top,'#b9475413');
    for(let v=yb.lo,i=0;v<=yb.hi+yb.step/100&&i<20;v=yb.lo+(++i)*yb.step){
-    const y=Y(v);line(left,y,right,y,light);text(fmt(v,trade?4:1),left-8*unit,y,12,muted,false,'right',left-13*unit);
+    const y=Y(v);line(left,y,right,y,light);text(trade?axisNumber(v):fmt(v,1),left-8*unit,y,12,muted,false,'right',left-13*unit);
    }
    line(left,top,left,bottom,muted);line(left,bottom,right,bottom,muted);
-   ctx.save();ctx.translate(14*unit,(top+bottom)/2);ctx.rotate(-Math.PI/2);text(trade?'NOx (g/km)':'Share of limit (%)',0,0,13,ink,true);ctx.restore();
+   ctx.save();ctx.translate(14*unit,(top+bottom)/2);ctx.rotate(-Math.PI/2);text(trade?data.yp+' ('+UNIT[data.yp]+')':'Share of limit (%)',0,0,13,ink,true);ctx.restore();
    function dashed(x1,y1,x2,y2){ctx.save();ctx.setLineDash([6*unit,4*unit]);line(x1,y1,x2,y2,red,1.5*unit);ctx.restore()}
    if(trade){
     for(let v=xb.lo,i=0;v<=xb.hi+xb.step/100&&i<20;v=xb.lo+(++i)*xb.step){
-     text(fmt(v,4),X(v),bottom+15*unit,12,muted);
+     text(axisNumber(v),X(v),bottom+15*unit,12,muted);
     }
-    text('NMHC (g/km)',(left+right)/2,bottom+34*unit,13,ink,true);
-    if(data.lx!=null&&data.ly!=null){
-     dashed(X(data.lx),top,X(data.lx),bottom);dashed(left,Y(data.ly),right,Y(data.ly));
-     const w=right-X(data.lx);
-     if(w>75*unit)text(data.both+' above both limits',X(data.lx)+w/2,top+15*unit,12,red,true,'center',w-8);
+    text(data.xp+' ('+UNIT[data.xp]+')',(left+right)/2,bottom+34*unit,13,ink,true);
+    if(data.lx!=null)dashed(X(data.lx),top,X(data.lx),bottom);
+    if(data.ly!=null)dashed(left,Y(data.ly),right,Y(data.ly));
+    if(data.lx!=null||data.ly!=null){
+     const x=right-8*unit,y=top-9*unit;
+     text('– – '+[data.lx!=null?data.xp+' limit':null,data.ly!=null?data.yp+' limit':null].filter(Boolean).join(' / '),x,y,11,red,true,'right',right-left);
     }
     data.points.forEach(p=>{ctx.globalAlpha=.78;dot(X(p.x),Y(p.y),color(years.indexOf(p.year)),3.8*unit);ctx.globalAlpha=1});
-    text(data.points.length+' paired tests  ·  '+data.both+' / '+data.assessed+' above both limits  ·  Pearson r: '+(data.r==null?'N/A':data.r.toFixed(2)),left,height-36*unit,13,ink,true,'left',right-left);
-    text(data.lx==null?'No common limit pair; exceedances use each test’s limits.':'Dashed lines: NMHC and NOx limits; shaded area exceeds both.',left,height-15*unit,12,muted,false,'left',right-left);
    }else{
     dashed(left,Y(100),right,Y(100));
     text('100% limit',right-4*unit,Y(100)-10*unit,12,red,true,'right');
-    const group=(right-left)/GAS.length,slot=group/(years.length+1),bw=Math.min(25*unit,slot*.68);
-    GAS.forEach((p,pi)=>text(p,left+(pi+.5)*group,bottom+19*unit,13,ink,true));
+    const group=(right-left)/data.pollutants.length,slot=group/(years.length+1),bw=Math.min(40*unit,slot*.68);
+    data.pollutants.forEach((p,pi)=>text(p,left+(pi+.5)*group,bottom+19*unit,13,ink,true));
     data.boxes.forEach(b=>{
      const x=left+(b.pi+.5)*group+(b.yi-(years.length-1)/2)*slot,c=color(b.yi);
      line(x,Y(b.high),x,Y(b.low),c,1.4*unit);
@@ -574,8 +574,6 @@
      line(x-bw/2,Y(b.med),x+bw/2,Y(b.med),c,2*unit);
      b.outliers.forEach(v=>dot(x,Y(v),c,2.8*unit));
     });
-    text('Box: Q1–Q3  ·  Line: median  ·  Whiskers: 1.5 × IQR  ·  Dots: outliers',left,height-36*unit,13,ink,true,'left',right-left);
-    text('Valid observations only; each result is divided by its own applicable limit.',left,height-15*unit,12,muted,false,'left',right-left);
    }
    ctx.restore();return;
   }
@@ -750,7 +748,7 @@
    ['temperature','humidity','pressure'].map(key=>{
     const id=key+'Environment';
     return card(0,key==='temperature'&&state[id+'Phase']==='mean'?titles.mean:titles[key],'',id,environmentControls(id));
-   }).join('')+'</div>'+insightCard('matrix')+'<div class="dashboard-grid" style="margin-top:24px">'+insightCard('trade')+insightCard('yearBox')+insightCard('change')+insightCard('histogram')+insightCard('imr')+'</div>');
+   }).join('')+'</div>'+insightCard('matrix')+'<div class="environment-charts-grid" style="margin-top:24px">'+insightCard('trade')+insightCard('yearBox')+insightCard('change')+insightCard('histogram')+insightCard('imr')+'</div>');
   return nav+section(5,card(5,titles.trend,'Combined only','timeTrend',pollutantSelect('trendPollutant',state.trendPollutant)+regressionSelect('forecastMethod',state.forecast),true));
  }
  // A4 PDF made locally from high-resolution report pages. No remote conversion.
@@ -841,8 +839,9 @@
    add(4,'matrix',['ALL',...ALL].map(p=>({
     title:p==='ALL'?'All pollutants':p+' + Environment',insights:list=>[correlations(list,p)]
    })));
-   add(4,'trade',[{title:'NMHC vs NOx',insights:list=>[tradeData(list)]}]);
-   add(4,'yearBox',[{title:'Solar Hijri years',insights:list=>[yearBoxData(list)]}]);
+   const xp=state.tradeX,yp=state.tradeY,boxP=state.yearBoxPollutant;
+   add(4,'trade',[{title:xp+' vs '+yp,insights:list=>[tradeData(list,xp,yp)]}]);
+   add(4,'yearBox',[{title:boxP==='ALL'?'All regulated gases / Solar Hijri years':boxP+' / Solar Hijri years',insights:list=>[yearBoxData(list,boxP)]}]);
    for(const [key,build] of [['change',changeData],['histogram',histogramData],['imr',imrData]]){
     const p=state[key+'Pollutant'];add(4,key,[{title:p,insights:list=>[build(list,p)]}]);
    }
@@ -1352,7 +1351,7 @@
   sync();
   $('dfFrom').oninput=e=>{state.pendingFrom=e.target.value.trim()};$('dfTo').oninput=e=>{state.pendingTo=e.target.value.trim()};
   $('resetDashboardFilters').onclick=()=>{state.chapter=1;state.vehicles.clear();state.pendingVehicles.clear();state.from='';state.to='';state.pendingFrom='';state.pendingTo='';render()};
-  const controls={changePollutant:'changePollutant',histogramPollutant:'histogramPollutant',imrPollutant:'imrPollutant',matrixPollutant:'matrixPollutant',phasePollutant:'phasePollutant',trendPollutant:'trendPollutant',mileagePollutant:'mileagePollutant',temperaturePollutant:'temperaturePollutant',ecuPollutant:'ecuPollutant',forecastMethod:'forecast',mileageForecastMethod:'mileageForecast',temperatureForecastMethod:'temperatureForecast',gradeForecastMethod:'gradeForecast',massForecastMethod:'massForecast',...Object.fromEntries(['temperatureEnvironment','humidityEnvironment','pressureEnvironment'].flatMap(id=>[[id+'Pollutant',id+'Pollutant'],[id+'Phase',id+'Phase'],[id+'Forecast',id+'Forecast']]))};
+  const controls={tradeX:'tradeX',tradeY:'tradeY',yearBoxPollutant:'yearBoxPollutant',changePollutant:'changePollutant',histogramPollutant:'histogramPollutant',imrPollutant:'imrPollutant',matrixPollutant:'matrixPollutant',phasePollutant:'phasePollutant',trendPollutant:'trendPollutant',mileagePollutant:'mileagePollutant',temperaturePollutant:'temperaturePollutant',ecuPollutant:'ecuPollutant',forecastMethod:'forecast',mileageForecastMethod:'mileageForecast',temperatureForecastMethod:'temperatureForecast',gradeForecastMethod:'gradeForecast',massForecastMethod:'massForecast',...Object.fromEntries(['temperatureEnvironment','humidityEnvironment','pressureEnvironment'].flatMap(id=>[[id+'Pollutant',id+'Pollutant'],[id+'Phase',id+'Phase'],[id+'Forecast',id+'Forecast']]))};
   for(const [id,key] of Object.entries(controls)){if($(id))$(id).onchange=e=>{const top=window.scrollY;state[key]=e.target.value;render();requestAnimationFrame(()=>{$(id)?.focus({preventScroll:true});window.scrollTo(0,top)})}}
  }
  function draw(list){chartRenderer(state).draw(list)}
@@ -1661,8 +1660,8 @@
   if(state.chapter===5){drawTrend(list);return}
   if(state.vehicles.size>1)return;
   showInsight('matrix',correlations(list,state.matrixPollutant));
-  showInsight('trade',tradeData(list));
-  showInsight('yearBox',yearBoxData(list));
+  showInsight('trade',tradeData(list,state.tradeX,state.tradeY));
+  showInsight('yearBox',yearBoxData(list,state.yearBoxPollutant));
   showInsight('change',changeData(list,state.changePollutant));
   showInsight('histogram',histogramData(list,state.histogramPollutant));
   showInsight('imr',imrData(list,state.imrPollutant));
