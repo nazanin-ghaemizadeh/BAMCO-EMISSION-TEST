@@ -925,62 +925,113 @@
   return new Blob(chunks,{type:'application/pdf'});
  }
  // Each vehicle selects its own lowest-error model within one report plot.
- function reportPlan(single){
-  const versions=build=>[{...build('best'),label:'Best forecast'}];
-  const pollutants=build=>ALL.map(p=>({title:p,plots:versions(method=>build(p,method))}));
+ function reportOptions(single,source=state){
+  const values=(items)=>items.map(v=>[v,v]);
+  const field=(key,label,options,initial)=>({key,label,options,initial:options.some(([v])=>v===initial)?initial:options[0][0]});
+  const gas=(initial)=>field('p','Pollutant',values(ALL),initial);
+  const pred=()=>field('method','Prediction',[['best','Best forecast (lowest RMSE)'],...Object.entries(EmissionRegression.labels)],'best');
+  const stages=field('stage','Stage',[['1','Stage 1'],['2','Stage 2']],'1');stages.defaults=['1','2'];
+  const item=(key,chapter,title,fields=[])=>({key,chapter,title,fields});
+  const options=[item('overview',1,chaptersUI[1][1])];
+  if(single)options.push(item('limits',2,titles.limits),item('pareto',2,titles.pareto),item('cycles',2,titles.cycles,[gas(source.phasePollutant)]));
+  options.push(item('mass',3,titles.mass,[pred()]),item('grades',3,'CO₂ Grades',[stages,pred()]),item('shares',3,titles.shares));
+  if(single){
+   options.push(item('mileage',4,titles.mileage,[gas(source.mileagePollutant),pred()]));
+   for(const id of ['temperature','humidity','pressure']){
+    const k=id+'Environment',phases=[['p1','Urban'],['p2','Extra Urban'],...(id==='temperature'?[['mean','Mean']]:[])];
+    options.push(item(id,4,titles[id],[gas(source[k+'Pollutant']||'CO2'),field('phase','Cycle',phases,source[k+'Phase']),pred()]));
+   }
+   options.push(item('matrix',4,titles.matrix,[field('p','Pollutant',[['ALL','All pollutants'],...values(ALL)],source.matrixPollutant)]),
+    item('trade',4,titles.trade,[field('x','X-axis pollutant',values(ALL),source.tradeX),field('y','Y-axis pollutant',values(ALL),source.tradeY)]),
+    item('yearBox',4,titles.yearBox,[field('p','Pollutant',[['ALL','All regulated gases'],...values(ALL)],source.yearBoxPollutant)]));
+   for(const k of distributionKeys)options.push(item(k,4,titles[k],[gas(source[k+'Pollutant'])]));
+  }
+  options.push(item('trend',5,titles.trend,[gas(source.trendPollutant),pred()]));
+  return options;
+ }
+ function reportDefaultSelection(spec){
+  return Object.fromEntries(spec.map(item=>[item.key,{enabled:true,fields:Object.fromEntries(item.fields.map(f=>[f.key,f.defaults||[f.initial]]))}]));
+ }
+ function reportPlan(single,selection){
   const chapters=[];
+  const selected=(key)=>selection[key]?.enabled;
+  const vals=(key,field)=>selection[key]?.fields[field]||[];
+  const label=m=>m==='best'?'Best forecast':EmissionRegression.labels[m]||m;
+  const versions=(key,build)=>vals(key,'method').map(m=>({...build(m),label:label(m)}));
+  const pollutants=(key,build)=>vals(key,'p').map(p=>({title:p,plots:versions(key,m=>build(p,m))}));
   function add(number,key,groups){
+   if(!selected(key)||!groups.length)return;
    let chapter=chapters.find(c=>c.number===number);
    if(!chapter){chapter={number,title:chaptersUI[number][1],groups:[]};chapters.push(chapter)}
-   for(const group of groups)chapter.groups.push({...group,subtitle:titles[key]||titles['stage'+group.title.at(-1)]});
+   for(const group of groups)chapter.groups.push({...group,subtitle:titles[key]||(key==='grades'?titles['stage'+group.title.at(-1)]:key)});
   }
   if(single)add(2,'pareto',[{title:'',insights:list=>[exceedancePareto(list)]}]);
-  if(single)add(2,'cycles',ALL.map(p=>({title:p,plots:[{label:'Merged cycles',run:(r,list)=>r.thinBars('cycle',list,p)}]})));
-  add(3,'mass',[{title:'CO₂ per kg',plots:versions(m=>({
-   options:{massForecast:m},run:(r,list)=>r.drawMass(r.chronological(list))
-  }))}]);
-  add(3,'grades',[1,2].map(stage=>({title:'Stage '+stage,plots:versions(m=>({
-   options:{gradeForecast:m},id:'gradeChart0Stage'+stage,run:(r,list)=>r.drawGrades(list)
-  }))})));
+  if(single)add(2,'cycles',vals('cycles','p').map(p=>({title:p,plots:[{label:'Merged cycles',run:(r,list)=>r.thinBars('cycle',list,p)}]})));
+  add(3,'mass',[{title:'CO₂ per kg',plots:versions('mass',m=>({options:{massForecast:m},run:(r,list)=>r.drawMass(r.chronological(list))}))}]);
+  add(3,'grades',vals('grades','stage').map(stage=>({title:'Stage '+stage,plots:versions('grades',m=>({options:{gradeForecast:m},id:'gradeChart0Stage'+stage,run:(r,list)=>r.drawGrades(list)}))})));
   add(3,'shares',shareStages(!single).map(stage=>({title:stage?'Stage '+stage:'Share of graded tests',insights:(list,models)=>{
-   const pages=[];
-   for(let i=0;i<models.length;i+=3)pages.push(gradeShares(list,models.slice(i,i+3),stage));
-   return pages;
+   const pages=[];for(let i=0;i<models.length;i+=3)pages.push(gradeShares(list,models.slice(i,i+3),stage));return pages;
   }})));
-  add(5,'trend',pollutants((p,m)=>({
-   options:{forecast:m,trendPollutant:p},run:(r,list)=>r.drawTrend(list)
-  })));
+  add(5,'trend',pollutants('trend',(p,m)=>({options:{forecast:m,trendPollutant:p},run:(r,list)=>r.drawTrend(list)})));
   if(single){
-   add(4,'mileage',pollutants((p,m)=>({
-    run:(r,list)=>r.scatterByVehicle('mileageRelation',r.chronological(list),p,v=>v.mileage,'Mileage (km)',m)
-   })));
-   add(4,'mean',pollutants((p,m)=>({
-    run:(r,list)=>r.scatterByVehicle('temperatureRelation',r.chronological(list),p,v=>v.temperature,'Mean ambient temperature (°C)',m)
-   })));
-   for(const [title,id,a,b,unit] of [
-    ['Temperature','temperatureEnvironment','temp1','temp2','°C'],
-    ['Absolute humidity','humidityEnvironment','humidity1','humidity2','g/kg dry air'],
-    ['Barometric pressure','pressureEnvironment','pressure1','pressure2','mbar']
-   ]){
-    add(4,id.replace('Environment',''),ALL.flatMap(p=>['p1','p2'].map(phase=>({
-     title:p+'   /   '+(phase==='p1'?'Urban':'Extra Urban'),
-     plots:versions(m=>({
-      options:{[id+'Pollutant']:p,[id+'Phase']:phase,[id+'Forecast']:m},
-      run:(r,list)=>r.environmentChart(id,list,a,b,unit)
-     }))
-    }))));
+   add(4,'mileage',pollutants('mileage',(p,m)=>({run:(r,list)=>r.scatterByVehicle('mileageRelation',r.chronological(list),p,v=>v.mileage,'Mileage (km)',m)})));
+   for(const [key,a,b,unit] of [['temperature','temp1','temp2','°C'],['humidity','humidity1','humidity2','g/kg dry air'],['pressure','pressure1','pressure2','mbar']]){
+    const id=key+'Environment';
+    add(4,key,vals(key,'p').flatMap(p=>vals(key,'phase').map(phase=>({title:p+' / '+({p1:'Urban',p2:'Extra Urban',mean:'Mean'})[phase],plots:versions(key,m=>({options:{[id+'Pollutant']:p,[id+'Phase']:phase,[id+'Forecast']:m},run:(r,list)=>r.environmentChart(id,list,a,b,unit)}))}))));
    }
-   add(4,'matrix',['ALL',...ALL].map(p=>({
-    title:p==='ALL'?'All pollutants':p+' + Environment',insights:list=>[correlations(list,p)]
-   })));
-   const xp=state.tradeX,yp=state.tradeY,boxP=state.yearBoxPollutant;
-   add(4,'trade',[{title:xp+' vs '+yp,insights:list=>[tradeData(list,xp,yp)]}]);
-   add(4,'yearBox',[{title:boxP==='ALL'?'All regulated gases / Solar Hijri years':boxP+' / Solar Hijri years',insights:list=>[yearBoxData(list,boxP)]}]);
-   for(const [key,build] of [['change',changeData],['histogram',histogramData],['imr',imrData]]){
-    const p=state[key+'Pollutant'];add(4,key,[{title:p,insights:list=>[build(list,p)]}]);
-   }
+   add(4,'matrix',vals('matrix','p').map(p=>({title:p==='ALL'?'All pollutants':p+' + Environment',insights:list=>[correlations(list,p)]})));
+   add(4,'trade',vals('trade','x').flatMap(x=>vals('trade','y').map(y=>({title:x+' vs '+y,insights:list=>[tradeData(list,x,y)]}))));
+   add(4,'yearBox',vals('yearBox','p').map(p=>({title:p==='ALL'?'All regulated gases / Solar Hijri years':p+' / Solar Hijri years',insights:list=>[yearBoxData(list,p)]})));
+   for(const [key,build] of [['change',changeData],['histogram',histogramData],['imr',imrData]])add(4,key,vals(key,'p').map(p=>({title:p,insights:list=>[build(list,p)]})));
   }
   return chapters.sort((a,b)=>a.number-b.number);
+ }
+ function chooseReport(list,source){
+  document.getElementById('reportOptionsDialog')?.remove();
+  const spec=reportOptions(source.vehicles.size===1,source),selection=reportDefaultSelection(spec);
+  const dialog=document.createElement('dialog');dialog.id='reportOptionsDialog';dialog.setAttribute('aria-labelledby','reportOptionsTitle');
+  dialog.innerHTML='<form class="report-options-form"><header class="report-options-head"><div><h3 id="reportOptionsTitle">Configure PDF report</h3><p>Choose charts and the dropdown values to include.</p></div><button type="button" class="insight-dialog-close" aria-label="Close">×</button></header><div class="report-options-tools"><button type="button" data-bulk="current">Current selections</button><button type="button" data-bulk="all">Select all charts</button><button type="button" data-bulk="none">Clear all</button></div><div class="report-options-body"></div><footer class="report-options-footer"><div class="report-options-count" aria-live="polite"></div><button type="button" class="btn" data-cancel>Cancel</button><button type="submit" class="btn primary">Download PDF</button></footer></form>';
+  const form=dialog.querySelector('form'),body=dialog.querySelector('.report-options-body'),count=dialog.querySelector('.report-options-count'),submit=dialog.querySelector('[type=submit]');
+  const fields=(item)=>item.fields.map(f=>'<fieldset data-field="'+f.key+'"><legend>'+esc(f.label)+'</legend><div class="report-option-values">'+f.options.map(([value,label])=>'<label class="report-choice"><input type="checkbox" value="'+esc(value)+'" '+(selection[item.key].fields[f.key].includes(value)?'checked':'')+'><span>'+esc(label)+'</span></label>').join('')+'</div><button type="button" class="report-field-all">All / none</button></fieldset>').join('');
+  body.innerHTML=[1,2,3,4,5].map(chapter=>{
+   const items=spec.filter(x=>x.chapter===chapter);if(!items.length)return '';
+   return '<section class="report-options-chapter"><h4>'+esc(chaptersUI[chapter][0])+'</h4>'+items.map(item=>'<article class="report-option-card" data-key="'+item.key+'"><label class="report-chart-toggle"><input type="checkbox" class="report-chart-check" checked><span>'+esc(item.title)+'</span></label>'+(item.fields.length?'<div class="report-option-fields">'+fields(item)+'</div>':'')+'</article>').join('')+'</section>';
+  }).join('');
+  function sync(){
+   let n=0,invalid=false;
+   for(const item of spec){
+    const card=body.querySelector('[data-key="'+item.key+'"]'),enabled=card.querySelector('.report-chart-check').checked;
+    selection[item.key].enabled=enabled;
+    card.classList.toggle('is-disabled',!enabled);
+    for(const f of item.fields){
+     const field=card.querySelector('[data-field="'+f.key+'"]');field.disabled=!enabled;
+     const checked=[...field.querySelectorAll('input:checked')].map(e=>e.value);selection[item.key].fields[f.key]=checked;
+     if(enabled&&!checked.length)invalid=true;
+    }
+    if(enabled)n++;
+   }
+   count.textContent=invalid?'Choose at least one value for each selected field.':n+' of '+spec.length+' sections selected';
+   submit.disabled=invalid||!n;
+  }
+  dialog.querySelector('.insight-dialog-close').onclick=()=>dialog.close();
+  dialog.querySelector('[data-cancel]').onclick=()=>dialog.close();
+  form.addEventListener('change',sync);
+  form.addEventListener('click',e=>{
+   const all=e.target.closest('.report-field-all');
+   if(all){const boxes=[...all.closest('fieldset').querySelectorAll('input')],on=boxes.some(b=>!b.checked);boxes.forEach(b=>b.checked=on);sync();return}
+   const bulk=e.target.closest('[data-bulk]')?.dataset.bulk;if(!bulk)return;
+   for(const item of spec){
+    const card=body.querySelector('[data-key="'+item.key+'"]');card.querySelector('.report-chart-check').checked=bulk!=='none';
+    if(bulk==='current')for(const f of item.fields)card.querySelectorAll('[data-field="'+f.key+'"] input').forEach(b=>b.checked=(f.defaults||[f.initial]).includes(b.value));
+   }sync();
+  });
+  document.body.append(dialog);sync();
+  return new Promise(resolve=>{
+   let result=null;
+   form.onsubmit=e=>{e.preventDefault();sync();if(submit.disabled)return;result=structuredClone(selection);dialog.close()};
+   dialog.addEventListener('close',()=>{dialog.remove();resolve(result)},{once:true});
+   dialog.showModal();
+  });
  }
  let exporting=false;
  function mobileReport(){
@@ -1065,10 +1116,10 @@
   const compressed=stream.pipeThrough(new CompressionStream('deflate'));
   return {bytes:new Uint8Array(await new Response(compressed).arrayBuffer()),filter:'FlateDecode'};
  }
- async function exportResults(list,progress=()=>{}){
+ async function exportResults(list,selection,source,progress=()=>{}){
   if(!window.Chart)throw Error('Chart library unavailable. Please reload.');
-  const contents=[{number:1,title:chaptersUI[1][1],page:2}];
-  const root=$('dashboardPanel'),models=[...state.vehicles],single=models.length===1;
+  const contents=[];
+  const root=$('dashboardPanel'),models=[...source.vehicles],single=models.length===1;
   const pages=[null],sheet=document.createElement('canvas'),W=1414,H=1000;
   const mobile=mobileReport(),scale=mobile?1:2;
   const target=document.createElement('canvas');
@@ -1080,7 +1131,7 @@
   const ink='#183c40',green='#136b54',muted='#526c70',pale='#edf5f2',red='#a6343e';
   const date=new Date().toLocaleDateString('en-CA');
   const dates=list.map(r=>r.date).filter(Boolean).sort();
-  const range=(state.from||dates[0]||'—')+'  –  '+(state.to||dates.at(-1)||'—');
+  const range=(source.from||dates[0]||'—')+'  –  '+(source.to||dates.at(-1)||'—');
   const name=models.join('   /   ');
   function rect(x,y,w,h,color){ctx.fillStyle=color;ctx.fillRect(x,y,w,h)}
   function write(value,x,y,size=17,color=ink,bold=false,max=900,align='left'){
@@ -1194,10 +1245,15 @@
    'Compare mass-normalized CO₂, grade trends and grade shares for both stages.',
    'Explore emission relationships, yearly distributions, change points and statistical control.',
    'Each forecast uses the model with the lowest rolling RMSE for that vehicle and pollutant.'];
-  const snapshot={...state,vehicles:new Set(models)};
-  await introduction(1,contents[0],[],'Review outcomes and the pass rate for the selected records.');
+  const snapshot={...source,vehicles:new Set(models)};
+  if(selection.overview?.enabled){
+   const overview={number:1,title:chaptersUI[1][1],page:pages.length+1};contents.push(overview);
+   await introduction(1,overview,[],'Review outcomes and the pass rate for the selected records.');
+  }
+  const includeLimits=single&&selection.limits?.enabled;
   const compliance={number:2,title:chaptersUI[2][1],page:pages.length+1};
-  if(single){contents.push(compliance);pages.push(null)}
+  if(includeLimits){contents.push(compliance);pages.push(null)}
+  if(includeLimits||!single&&selection.overview?.enabled){
   start(single?chaptersUI[2][1]:chaptersUI[1][1],single?2:1);
   count(list).forEach((value,i)=>{
    const x=50+i*332;
@@ -1253,12 +1309,13 @@
   }
   write(single?'↓ Below limit    |    ↑ Above limit    |    Amber = within 20% below or at limit. Result follows the Test Register.':'Results follow the Test Register. Each vehicle uses its own test sequence.',50,y+30,16,muted);
   await finish();
-  const chapters=reportPlan(single),total=chapters.reduce((n,c)=>n+c.groups.length,0);
+  }
+  const chapters=reportPlan(single,selection),total=chapters.reduce((n,c)=>n+c.groups.length,0);
   let done=0;
   for(const [index,chapter] of chapters.entries()){
    const number=chapter.number,accent=palette[number%palette.length];
-   const sections=number===2?[{title:titles.limits,page:compliance.page+1,count:0}]:[];
-   const entry=number===2?compliance:{number,title:chapter.title,page:pages.length+1};
+   const sections=number===2&&includeLimits?[{title:titles.limits,page:compliance.page+1,count:0}]:[];
+   const entry=number===2&&includeLimits?compliance:{number,title:chapter.title,page:pages.length+1};
    for(const group of chapter.groups){
     if(group.insights){
      const visuals=group.insights(list,models).filter(Boolean);
@@ -1284,6 +1341,11 @@
        await finish();
       }
      }
+     if(!visuals.length){
+      if(!sections.length){entry.page=pages.length+1;contents.push(entry);pages.push(null)}
+      if(!sections.some(r=>r.title===group.subtitle))sections.push({title:group.subtitle,page:pages.length+1,count:0});
+      start(group.subtitle,number,group.title);write('Insufficient data for the selected chart options.',70,240,23,muted);await finish();
+     }
      progress(Math.round(++done/total*100));
      continue;
     }
@@ -1297,8 +1359,10 @@
      return {...frame,plot};
     }).filter(frame=>frame.config);
     if(!frames.length){
-     progress(Math.round(++done/total*100));
-     continue;
+     if(!sections.length){entry.page=pages.length+1;contents.push(entry);pages.push(null)}
+     if(!sections.some(r=>r.title===group.subtitle))sections.push({title:group.subtitle,page:pages.length+1,count:0});
+     start(group.subtitle,number,group.title);write('Insufficient data for the selected chart options.',70,240,23,muted);await finish();
+     progress(Math.round(++done/total*100));continue;
     }
     if(!sections.length){
      contents.push(entry);
@@ -1365,6 +1429,8 @@
    }
    if(sections.length)await introduction(number,entry,sections,descriptions[number]);
   }
+  if(includeLimits&&!chapters.some(c=>c.number===2))await introduction(2,compliance,[{title:titles.limits,page:compliance.page+1,count:0}],descriptions[2]);
+  if(!contents.length||pages.some(p=>!p)&&pages.slice(1).some(p=>!p))throw Error('No report pages available for the selected options.');
   target.width=target.height=1;
   // The cover doubles as a linked chapter directory.
   rect(0,0,W,H,'#f6f9f8');rect(0,0,592,H,'#102e3b');
@@ -1417,7 +1483,7 @@
  function render(){
   const root=$('dashboardPanel');if(!root)return;clearCharts();const list=filtered();
   root.innerHTML=(state.preview?'<div class="dashboard-demo-notice">Preview mode uses the bundled sample record. Open this module from BAMCO Task Management for live central data.</div>':'')+
-   '<section class="dashboard-filter-bar"><div class="dashboard-filter-grid">'+vehiclePicker()+'<label>From Solar Date<input id="dfFrom" inputmode="numeric" placeholder="1405/01/01" value="'+esc(state.pendingFrom)+'"></label><label>To Solar Date<input id="dfTo" inputmode="numeric" placeholder="1405/12/29" value="'+esc(state.pendingTo)+'"></label><div class="dashboard-filter-actions"><button class="btn" id="applyDashboardFilters">Apply</button><button class="btn" id="resetDashboardFilters">Reset</button>'+(list.length?'<button class="btn" id="exportResultsPDF" title="Download all chart options and forecast methods for the applied filters" disabled>Export PDF</button>':'')+'</div></div></section>'+
+   '<section class="dashboard-filter-bar"><div class="dashboard-filter-grid">'+vehiclePicker()+'<label>From Solar Date<input id="dfFrom" inputmode="numeric" placeholder="1405/01/01" value="'+esc(state.pendingFrom)+'"></label><label>To Solar Date<input id="dfTo" inputmode="numeric" placeholder="1405/12/29" value="'+esc(state.pendingTo)+'"></label><div class="dashboard-filter-actions"><button class="btn" id="applyDashboardFilters">Apply</button><button class="btn" id="resetDashboardFilters">Reset</button>'+(list.length?'<button class="btn" id="exportResultsPDF" title="Choose charts and options for your PDF report" disabled>Export PDF</button>':'')+'</div></div></section>'+
    (list.length?sectionsHTML(list):'<div class="dashboard-empty">'+(state.vehicles.size?'No tests match the selected vehicle and Solar Hijri date range.':'Select a Commercial Name above to display charts.')+'</div>');
   bind();if(list.length){const first=root.querySelector('.report-section');requestAnimationFrame(()=>{if(first?.isConnected){
    draw(list);
@@ -1426,10 +1492,13 @@
    button.disabled=exporting;
    if(exporting)button.textContent='Preparing…';
    button.onclick=async()=>{
-    if(exporting)return;
-    exporting=true;button.disabled=true;button.textContent='Preparing…';
+    if(exporting||document.getElementById('reportOptionsDialog'))return;
+    const source={...state,vehicles:new Set(state.vehicles)},records=list.slice();
+    const selection=await chooseReport(records,source);if(!selection)return;
+    if(!source.preview&&!window.BamcoCentral?.ready())return;
+    exporting=true;const active=$('exportResultsPDF');if(active){active.disabled=true;active.textContent='Preparing…'}
     try{
-     await exportResults(list,n=>{
+     await exportResults(records,selection,source,n=>{
       const current=$('exportResultsPDF');
       if(current)current.textContent='PDF '+n+'%';
      });
@@ -1867,7 +1936,7 @@
  function rootWaiting(){const root=$('dashboardPanel');if(!root||state.loaded)return;root.innerHTML='<div class="dashboard-loading" role="status"><strong>Dashboard is waiting for an authorized database session.</strong><p>Open Emission Test from BAMCO Task Management to load live records.</p><div class="waiting-actions"><a class="btn primary" href="https://nazanin-ghaemizadeh.github.io/BAMCO-TASK-MANAGEMENT/" target="_blank" rel="noopener noreferrer">Open Task Management</a><button class="btn" id="previewDashboard" type="button">Preview with sample record</button></div></div>';if($('previewDashboard'))$('previewDashboard').onclick=()=>{state.rows=[normalize(structuredClone(window.BAMCO_R83_SAMPLE))];state.loaded=true;state.preview=true;render()}}
  function activate(name){const dashboard=name==='dashboard';$('dashboardPanel').hidden=!dashboard;$('registerPanel').hidden=dashboard;$('pageNotice').hidden=dashboard;$('createTest').hidden=dashboard;$('dashboardTab').classList.toggle('is-active',dashboard);$('registerTab').classList.toggle('is-active',!dashboard);$('dashboardTab').toggleAttribute('aria-current',dashboard);$('registerTab').toggleAttribute('aria-current',!dashboard);if(dashboard){if(state.loaded){if(!rendered)render();refresh()}else if(window.BamcoCentral?.ready())refresh(true);else rootWaiting()}}
  $('dashboardTab').onclick=()=>activate('dashboard');$('registerTab').onclick=()=>activate('register');
- window.addEventListener('bamco:central-ready',()=>refresh(true));window.addEventListener('bamco:emission-tests-updated',()=>refresh(true));window.addEventListener('bamco:central-locked',event=>{document.getElementById('insightDetailsDialog')?.remove();if(!$('dashboardPanel').hidden&&!state.preview)$('dashboardPanel').innerHTML='<div class="dashboard-loading">'+esc(event.detail?.message||'Database connection is unavailable.')+'</div>'});
+ window.addEventListener('bamco:central-ready',()=>refresh(true));window.addEventListener('bamco:emission-tests-updated',()=>refresh(true));window.addEventListener('bamco:central-locked',event=>{document.getElementById('insightDetailsDialog')?.remove();document.getElementById('reportOptionsDialog')?.close();if(!$('dashboardPanel').hidden&&!state.preview)$('dashboardPanel').innerHTML='<div class="dashboard-loading">'+esc(event.detail?.message||'Database connection is unavailable.')+'</div>'});
  setInterval(()=>{if(document.visibilityState==='visible'&&!$('dashboardPanel').hidden&&window.BamcoCentral?.ready())refresh()},60000);
  if(window.BamcoCentral?.ready())refresh(true);
 }());
