@@ -79,7 +79,7 @@
  function resultIcon(key){
   return '<span role="img" aria-label="'+key+'"  style="display:inline-block;width:28px;height:28px;vertical-align:middle;line-height:0">'+resultIcons[key].replace('<svg ','<svg width="28" height="28" ')+'</span>';
  }
- const pageSize=6;
+ const pageSize=5;
  function bindCompliancePages(){
   const pager=$('compliancePages');
   if(!pager?.querySelector)return;
@@ -174,7 +174,7 @@
    '<button type="button" role="tab" id="chapterTab'+n+'" aria-selected="'+(n===state.chapter)+'" aria-controls="reportChapter" tabindex="'+(n===state.chapter?0:-1)+'" data-chapter="'+n+'">'+chapterIcon(n)+chaptersUI[n][0]+'</button>').join('')+'</nav>';
   if(state.chapter===1)return nav+section(1,overviewCards(list));
   if(state.chapter===2){
-  const panels='<div class="dashboard-unit-chart"><div class="chart-box"><canvas id="groupedCycles"></canvas></div><div class="cycle-legend" id="cycle-legend">'+cycleSpecs.map(([key,label])=>'<span><i aria-hidden="true" style="background:'+PHASE_COLORS[key]+'"></i>'+label+'</span>').join('')+'</div></div><div class="cycle-scroll" id="cycleScroll" tabindex="0" role="region" aria-label="Scroll through tests" aria-controls="groupedCycles" hidden><div></div></div>';
+  const panels='<div class="dashboard-unit-chart cycle-panel"><div class="chart-box"><canvas id="groupedCycles"></canvas></div><div class="cycle-legend" id="cycle-legend">'+cycleSpecs.map(([key,label])=>'<span><i aria-hidden="true" style="background:'+PHASE_COLORS[key]+'"></i>'+label+'</span>').join('')+'</div></div><div class="cycle-scroll" id="cycleScroll" tabindex="0" role="region" aria-label="Scroll through tests" aria-controls="groupedCycles" hidden><div></div></div>';
   const cycles='<article class="dashboard-card wide"><div class="dashboard-card-head"><div><h3>'+titles.cycles+'</h3></div><div class="dashboard-card-actions">'+pollutantSelect('phasePollutant',state.phasePollutant)+'</div></div><div class="dashboard-unit-grid">'+panels+'</div></article>';
   return nav+section(2,'<div class="dashboard-grid">'+heatmapHTML(list)+cycles+'</div>');
   }
