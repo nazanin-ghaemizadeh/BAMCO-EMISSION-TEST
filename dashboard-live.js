@@ -139,11 +139,11 @@
  };
  // The dashboard and the PDF share both the data and the drawing code.
  const percent=x=>fmt(x,1)+'%';
- function gradeShares(list,vehicles,multi=vehicles.length>1){
+ function gradeShares(list,vehicles,stageFilter=null){
   const grades=[...EmissionGrades.grades,'Above G+'];
   const colors=[...EmissionGrades.colors,'#511939'];
   const rows=[];
-  for(const stage of [1,2])for(const vehicle of vehicles){
+  for(const stage of stageFilter?[stageFilter]:[1,2])for(const vehicle of vehicles){
    const records=list.filter(r=>r.model===vehicle);
    const counts=grades.map(()=>0);
    for(const r of records){
@@ -158,10 +158,10 @@
   if(!rows.length)return null;
   if(!rows.some(r=>r.counts.at(-1))){grades.pop();colors.pop();rows.forEach(r=>r.counts.pop())}
   for(const row of rows){
-   row.name=(multi?row.vehicle+'  ·  ':'')+'Stage '+row.stage;
+   row.name=stageFilter?row.vehicle:'Stage '+row.stage;
    row.shares=row.counts.map(n=>100*n/row.total);
   }
-  return {kind:'shares',rows,grades,colors,multi};
+  return {kind:'shares',rows,grades,colors,multi:!!stageFilter,stage:stageFilter};
  }
  function exceedancePareto(list){
   const affected=new Set();
@@ -209,7 +209,7 @@
    label:p,values:list.map(r=>phaseValue(r,p))
   })).filter(v=>v.values.some(Number.isFinite));
   if(!gases.length)return null;
-  const columns=gases.concat([['Mileage','mileage'],['Temp.','temperature'],['Humidity','humidity'],['Pressure','pressure']]
+  const columns=selection==='ALL'?gases:gases.concat([['Temperature','temperature'],['Humidity','humidity'],['Pressure','pressure']]
    .map(([label,key])=>({label,values:list.map(r=>r[key])})));
   const cells=columns.map(()=>[]);
   let usable=false;
@@ -229,16 +229,27 @@
   return {kind:'matrix',labels:columns.map(c=>c.label),cells,gasCount:gases.length,selection};
  }
  function matrixControls(){
-  return '<label class="chart-control" style="display:grid">Pollutant<select id="matrixPollutant">'+['ALL',...ALL].map(p=>
-   '<option value="'+p+'" '+(state.matrixPollutant===p?'selected':'')+'>'+(p==='ALL'?'All pollutants':p)+'</option>').join('')+'</select></label>';
+  const option=(p,label)=>'<option value="'+p+'" '+(state.matrixPollutant===p?'selected':'')+'>'+label+'</option>';
+  return '<label class="chart-control" style="display:grid">Pollutant<select id="matrixPollutant">'+
+   option('ALL','All pollutants')+'<optgroup label="Environmental conditions">'+
+   ALL.map(p=>option(p,p+' + Environment')).join('')+'</optgroup></select></label>';
+ }
+ function shareStages(multi){return multi?[1,2]:[null]}
+ function shareCard(){
+  if(state.vehicles.size===1)return insightCard('shares');
+  return '<article class="dashboard-card wide"><div class="dashboard-card-head"><h3>'+titles.shares+'</h3></div>'+
+   '<div class="dashboard-unit-grid grade-stack">'+shareStages(true).map(stage=>
+    '<div class="dashboard-unit-chart"><strong class="stage-title">Stage '+stage+'</strong>'+
+    '<div class="insight-frame" style="border-top:0;border-radius:0 0 15px 15px"><canvas role="img" aria-label="'+titles.shares+' Stage '+stage+'" id="insight-shares'+stage+'"></canvas></div></div>'
+   ).join('')+'</div></article>';
  }
  function insightCard(key){
   return '<article class="dashboard-card wide"><div class="dashboard-card-head"><h3>'+titles[key]+'</h3>'+
    (key==='matrix'?'<div class="dashboard-card-actions">'+matrixControls()+'</div>':'')+
    '</div><div class="insight-frame"><canvas role="img" aria-label="'+titles[key]+'" id="insight-'+key+'"></canvas></div></article>';
  }
- function showInsight(key,data){
-  const id='insight-'+key,canvas=$(id),box=canvas.parentElement;
+ function showInsight(key,data,stage=null){
+  const id='insight-'+key+(stage||''),canvas=$(id),box=canvas.parentElement;
   if(!data){
    box.innerHTML='<div class="insight-empty">'+({
     shares:'No tests have both a valid CO₂ result and recorded grade limits.',
@@ -250,7 +261,7 @@
   const details=data.kind==='shares'?data.rows.map(row=>row.name+' ('+row.total+' graded) '+data.grades.map((g,i)=>g+' '+percent(row.shares[i])).join(', ')):
    data.kind==='pareto'?data.bars.map(b=>b.name+' '+b.count+' of '+b.assessed+' above limit'+(b.cumulative==null?'':', cumulative '+percent(b.cumulative))):
    data.cells.flatMap((row,i)=>row.slice(i+1).map(({r,mark,n},j)=>data.labels[i]+' and '+data.labels[i+j+1]+(r==null?' unavailable':' r = '+r.toFixed(2)+', '+n+' observations, '+(mark==='✓'?'significant':'not significant'))));
-  canvas.setAttribute('aria-label',titles[key]+'. '+details.join('. '));
+  canvas.setAttribute('aria-label',titles[key]+(stage?' Stage '+stage:'')+'. '+details.join('. '));
   const minWidth=key==='matrix'?132+data.labels.length*76:key==='shares'?800:Math.max(600,164+data.bars.length*100);
   const height=key==='matrix'?64+data.labels.length*44:key==='shares'?148+data.rows.length*106:392;
   let previous=0;
@@ -447,7 +458,7 @@
   const cycles='<article class="dashboard-card wide"><div class="dashboard-card-head"><div><h3>'+titles.cycles+'</h3></div><div class="dashboard-card-actions">'+pollutantSelect('phasePollutant',state.phasePollutant)+'</div></div><div class="dashboard-unit-grid">'+panels+'</div></article>';
   return nav+section(2,'<div class="dashboard-grid">'+heatmapHTML(list)+insightCard('pareto')+cycles+'</div>');
   }
-  if(state.chapter===3)return nav+section(3,card(3,titles.mass,'','co2Mass',regressionSelect('massForecastMethod',state.massForecast),true)+gradeCharts(list)+insightCard('shares'));
+  if(state.chapter===3)return nav+section(3,card(3,titles.mass,'','co2Mass',regressionSelect('massForecastMethod',state.massForecast),true)+gradeCharts(list)+shareCard());
   if(state.chapter===4)return nav+section(4,
    card(11,titles.mileage,'','mileageRelation',pollutantSelect('mileagePollutant',state.mileagePollutant)+regressionSelect('mileageForecastMethod',state.mileageForecast),true)+
    '<div class="environment-charts-grid">'+
@@ -515,11 +526,11 @@
   add(3,'grades',[1,2].map(stage=>({title:'Stage '+stage,plots:versions(m=>({
    options:{gradeForecast:m},id:'gradeChart0Stage'+stage,run:(r,list)=>r.drawGrades(list)
   }))})));
-  add(3,'shares',[{title:'Share of graded tests',insights:(list,models)=>{
+  add(3,'shares',shareStages(!single).map(stage=>({title:stage?'Stage '+stage:'Share of graded tests',insights:(list,models)=>{
    const pages=[];
-   for(let i=0;i<models.length;i+=3)pages.push(gradeShares(list,models.slice(i,i+3),models.length>1));
+   for(let i=0;i<models.length;i+=3)pages.push(gradeShares(list,models.slice(i,i+3),stage));
    return pages;
-  }}]);
+  }})));
   add(5,'trend',pollutants((p,m)=>({
    options:{forecast:m,trendPollutant:p},run:(r,list)=>r.drawTrend(list)
   })));
@@ -544,7 +555,7 @@
     }))));
    }
    add(4,'matrix',['ALL',...ALL].map(p=>({
-    title:p==='ALL'?'All pollutants':p,insights:list=>[correlations(list,p)]
+    title:p==='ALL'?'All pollutants':p+' + Environment',insights:list=>[correlations(list,p)]
    })));
   }
   return chapters.sort((a,b)=>a.number-b.number);
@@ -1216,7 +1227,12 @@
    return;
   }
   const dateSorted=chronological(list),vehicleNames=[...new Set(dateSorted.map(r=>r.model))];
-  if(state.chapter===3){drawMass(dateSorted);drawGrades(list);showInsight('shares',gradeShares(list,[...state.vehicles]));return}
+  if(state.chapter===3){
+   drawMass(dateSorted);drawGrades(list);
+   const models=[...state.vehicles];
+   for(const stage of shareStages(models.length>1))showInsight('shares',gradeShares(list,models,stage),stage);
+   return;
+  }
   if(state.chapter===5){drawTrend(list);return}
   if(state.vehicles.size>1)return;
   showInsight('matrix',correlations(list,state.matrixPollutant));
