@@ -139,7 +139,8 @@
  background:linear-gradient(90deg,transparent,#a7c7bb 12%,#87b3a5 50%,#a7c7bb 88%,transparent);
 }
 
-.cycle-scroll{min-width:0;overflow-x:auto;padding:3px 3px 8px;scrollbar-width:thin;scrollbar-color:#77aa9c #edf5f2}
+.cycle-scroll>div{height:2px}
+.cycle-scroll{min-width:0;overflow-x:auto;overflow-y:hidden;direction:ltr;scrollbar-width:thin;scrollbar-color:#77aa9c #edf5f2}
 .cycle-scroll:focus-visible{outline:2px solid #428a75;outline-offset:2px;border-radius:10px}
 @supports selector(::-webkit-scrollbar){
  .cycle-scroll{scrollbar-width:auto;scrollbar-color:auto}
