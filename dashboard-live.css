@@ -288,3 +288,14 @@
 .report-section .forecast-error{font-size:13px;color:#805c23;overflow-wrap:anywhere}
 @media(max-width:900px){.report-section .forecast-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:460px){.report-section .chart-result-card{padding:10px 11px 10px 14px}.report-section .forecast-metric{padding:7px;font-size:12px}}
+
+
+/* Pinned chart annotations: one visual treatment for every result note. */
+.report-section .chart-result-note{gap:15px;margin-top:16px}
+.report-section .chart-result-card{border:1.5px dotted var(--result-accent);padding:13px 36px 13px 15px;overflow:visible;box-shadow:none}
+.report-section .chart-result-card::before{display:none;content:none}
+.report-section .chart-result-pin{position:absolute;right:12px;top:-12px;width:25px;height:25px;display:grid;place-items:center;background:#fff;border:1px solid var(--result-border);color:var(--result-accent);border-radius:50%;box-shadow:0 2px 4px #173f3b12;transform:rotate(30deg);pointer-events:none}
+.report-section .chart-result-pin svg{display:block}
+.report-section .chart-result-card.result-best{--result-accent:#96701d;--result-bg:#faf7ed;--result-border:#eae2ca;--result-ink:#796021}
+.report-section .forecast-accuracy{border-top:1px dotted var(--result-accent)}
+@media(max-width:460px){.report-section .chart-result-card{padding:12px 30px 12px 12px}.report-section .chart-result-pin{right:9px}}
