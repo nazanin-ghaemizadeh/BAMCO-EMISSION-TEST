@@ -184,3 +184,11 @@
 #compliancePages .prev:before{transform:rotate(135deg)}
 #compliancePages button:hover:enabled{background:#e2f4eb}
 #compliancePages button:disabled{opacity:.5;cursor:default}
+
+#complianceTable{table-layout:fixed;min-width:1015px;--test-height:66px;border-spacing:5px}
+#complianceTable.mixed-limits{--test-height:84px}
+#complianceTable tbody tr{height:var(--test-height)}
+#complianceTable tbody :is(th,td){min-width:0;text-align:center;white-space:nowrap;box-sizing:border-box;line-height:1.2}
+#complianceTable tbody th{color:#000;text-overflow:ellipsis;overflow:hidden}
+#complianceTable .limit-band th{text-align:center;padding-inline:5px}
+#compliancePages span{min-width:100px}
