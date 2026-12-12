@@ -207,12 +207,12 @@
   make('timeTrend','scatter',[],datasets,UNIT[p],{scales:{x:{type:'linear',title:{display:true,text:'Test sequence within each vehicle'},ticks:{precision:0}},y:{beginAtZero:true,title:{display:true,text:p+' ('+UNIT[p]+')'}}}});fitNote('timeTrend',notes);
  }
  // Use each test's actual g/km boundaries; changing vehicle mass never mislabels a point.
- function gradeBands(entries){return {id:'gradeBands',beforeDraw(chart){
+ function gradeBands(entries,base=0){return {id:'gradeBands',beforeDraw(chart){
   const {ctx,chartArea:area,scales:{x,y}}=chart;if(!area||!entries.length)return;
   const anchors=[{pixel:area.left,values:entries[0].result.values},...entries.map(e=>({pixel:x.getPixelForValue(e.x),values:e.result.values})),{pixel:area.right,values:entries.at(-1).result.values}];
   ctx.save();ctx.beginPath();ctx.rect(area.left,area.top,area.width,area.height);ctx.clip();
   for(let i=0;i<9;i++){
-   const color=window.EmissionGrades.colors[Math.min(i,7)],upper=a=>i===8?area.top:y.getPixelForValue(a.values[i]),lower=a=>y.getPixelForValue(i===0?0:a.values[i-1]);
+   const color=window.EmissionGrades.colors[Math.min(i,7)],upper=a=>i===8?area.top:y.getPixelForValue(a.values[i]),lower=a=>y.getPixelForValue(i===0?base:a.values[i-1]);
    ctx.beginPath();anchors.forEach((a,j)=>j?ctx.lineTo(a.pixel,upper(a)):ctx.moveTo(a.pixel,upper(a)));[...anchors].reverse().forEach(a=>ctx.lineTo(a.pixel,lower(a)));ctx.closePath();ctx.globalAlpha=.10;ctx.fillStyle=color;ctx.fill();
    if(i<8){ctx.globalAlpha=.45;ctx.strokeStyle=color;ctx.lineWidth=1;ctx.beginPath();anchors.forEach((a,j)=>j?ctx.lineTo(a.pixel,upper(a)):ctx.moveTo(a.pixel,upper(a)));ctx.stroke();}
    const last=anchors.at(-1),top=Math.max(area.top,upper(last)),bottom=Math.min(area.bottom,lower(last));
@@ -246,7 +246,14 @@
      datasets.push({label:vehicle+' · Forecast',data:[data.at(-1),{x,y:grades.indexOf(grade),forecastPoint:true}],meta:[info.at(-1),{vehicle,details:[grade+' · '+fmt(y)+' g/km']}],borderColor:color,backgroundColor:color,borderDash:[4,4],pointRadius:[0,6],pointStyle:'triangle',showLine:true,tension:0});
     }
    });
-   make(id,'scatter',[],datasets,'',{scales:{x:{type:'linear',ticks:{precision:0},title:{display:true,text:'Test sequence'}},y:{reverse:true,min:0,max:grades.length-1,ticks:{stepSize:1,callback:v=>grades[v]}}}});
+   // Each model has its own CO₂ thresholds. Center the shared grade bands on ordinal ticks.
+   const bands=[{x:1,result:{values:EmissionGrades.grades.map((_,i)=>i+.5)}}];
+   make(id,'scatter',[],datasets,'',{plugins:[gradeBands(bands,-.5)],scales:{
+    x:{type:'linear',ticks:{precision:0},title:{display:true,text:'Test sequence'}},
+    y:{type:'linear',min:-.5,max:grades.length-.5,grid:{display:false},border:{display:false},
+     afterBuildTicks:axis=>{axis.ticks=grades.map((_,value)=>({value}))},
+     ticks:{autoSkip:false,callback:v=>grades[v]}}
+   }});
    fitNote(id,notes);
   }
  }
