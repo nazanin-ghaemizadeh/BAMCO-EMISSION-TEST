@@ -524,10 +524,9 @@
   put('trailer\n<< /Size '+offsets.length+' /Root 1 0 R >>\nstartxref\n'+start+'\n%%EOF\n');
   return new Blob(chunks,{type:'application/pdf'});
  }
- // One report group per dropdown combination, with the three alternatives stacked.
+ // Each vehicle selects its own lowest-error model within one report plot.
  function reportPlan(single){
-  const methods=Object.entries(EmissionRegression.labels);
-  const versions=build=>methods.map(([key,label])=>({...build(key),label}));
+  const versions=build=>[{...build('best'),label:'Best forecast'}];
   const pollutants=build=>ALL.map(p=>({title:p,plots:versions(method=>build(p,method))}));
   const chapters=[];
   function add(number,key,groups){
@@ -788,7 +787,7 @@
    'Review test outcomes, limit exceedances by pollutant and emissions by driving cycle.',
    'Compare mass-normalized CO₂, grade trends and grade shares for both stages.',
    'Explore how emissions correlate with mileage, ambient temperature, humidity and pressure.',
-   'Compare four models using rolling RMSE on the last 20% of valid tests (minimum three).'];
+   'Each forecast uses the model with the lowest rolling RMSE for that vehicle and pollutant.'];
   const snapshot={...state,vehicles:new Set(models)};
   await introduction(1,contents[0],[],'Review outcomes and the pass rate for the selected records.');
   const compliance={number:2,title:chaptersUI[2][1],page:pages.length+1};
@@ -876,6 +875,10 @@
     const frames=group.plots.map(plot=>{
      const frame={id:plot.id,notes:[]};
      plot.run(chartRenderer({...snapshot,...plot.options},frame),list);
+     if(plot.label==='Best forecast'){
+      const winners=frame.notes.map(n=>n.method).filter(Boolean);
+      plot.label=!winners.length?'Observed data':winners.length===1&&frame.notes.length===1?EmissionRegression.labels[winners[0]]:'Best forecast per vehicle';
+     }
      return {...frame,plot};
     }).filter(frame=>frame.config);
     if(!frames.length){
@@ -913,7 +916,7 @@
        write(label,98,y+34,16,color,true,199);
        if(c){
         paintNoteIcon(ctx,c.best.length?'best':'unavailable',82,y+50,19);
-        write(bestLabel(c),98,y+55,15,ink,true,199);
+        write(c.best.length>1&&method?'Tie · Selected: '+shortMethods[method]:bestLabel(c),98,y+55,15,ink,true,199);
         if(c.count)Object.entries(shortMethods).forEach(([key,name],i)=>{
          write(name+': '+(c.reasons[key]?'N/A':scoreText(c.scores[key])),65+120*(i%2),y+71+16*Math.floor(i/2),13,c.best.includes(key)?'#007643':muted,true,115);
         });
@@ -1082,9 +1085,17 @@
  const shortMethods={linear:'Linear',nonlinear:'Quadratic',logarithmic:'Logarithmic',exponential:'Exponential'};
  const scoreText=v=>Number.isFinite(v)?(v===0?'0':String(+v.toPrecision(4))):'—';
  function forecastFit(points,method){
+  const comparison=EmissionRegression.compare(points);
+  if(method==='best'){
+   method=comparison.best[0];
+   if(!method){
+    const {r,p}=EmissionRegression.analyze(points,'linear');
+    return {r,p,comparison,error:'No validated forecast'};
+   }
+  }
   const fit=EmissionRegression.analyze(points,method);
   fit.method=method;
-  fit.comparison=EmissionRegression.compare(points);
+  fit.comparison=comparison;
   return fit;
  }
  function bestLabel(c){
@@ -1221,9 +1232,9 @@
  function fitDataset(label,points,fit,vehicle){return {label,data:points,borderColor:forecastColor(vehicle),backgroundColor:forecastColor(vehicle),borderWidth:1,showLine:true,borderDash:state.vehicles.size>1?[5,4]:[],tension:0,pointRadius:0,pointHitRadius:0,regression:true}}
  function predictionSeries(points,method,label,vehicle,xLabel,nextX,notes){
   const fit=forecastFit(points,method);notes.push(fitLabel(vehicle||label,fit));if(fit.error)return [];
-  const curve=Array.from({length:41},(_,i)=>{const x=fit.min+(fit.max-fit.min)*i/40;return {x,y:fit.predict(x)}}),series=[fitDataset(label+' · '+window.EmissionRegression.labels[method],curve,fit,vehicle)];
+  const curve=Array.from({length:41},(_,i)=>{const x=fit.min+(fit.max-fit.min)*i/40;return {x,y:fit.predict(x)}}),series=[fitDataset(label+' · '+window.EmissionRegression.labels[fit.method],curve,fit,vehicle)];
   const x=nextX??fit.max+Math.max((fit.max-fit.min)*.05,Math.abs(fit.max)*.01,.01),y=fit.predict(x);
-  if(Number.isFinite(y)&&y>=0)series.push({label:label+' · Forecast',data:[{x:fit.max,y:fit.predict(fit.max)},{x,y,forecastPoint:true}],borderColor:forecastColor(vehicle),backgroundColor:forecastColor(vehicle),borderWidth:1,borderDash:[],showLine:true,tension:0,pointRadius:[0,5],meta:[{id:'Fitted estimate',vehicle},{id:'Forecast',vehicle,details:[window.EmissionRegression.labels[method],xLabel+': '+fmt(x,5),'Estimate outside the observed range']}]});
+  if(Number.isFinite(y)&&y>=0)series.push({label:label+' · Forecast',data:[{x:fit.max,y:fit.predict(fit.max)},{x,y,forecastPoint:true}],borderColor:forecastColor(vehicle),backgroundColor:forecastColor(vehicle),borderWidth:1,borderDash:[],showLine:true,tension:0,pointRadius:[0,5],meta:[{id:'Fitted estimate',vehicle},{id:'Forecast',vehicle,details:[window.EmissionRegression.labels[fit.method],xLabel+': '+fmt(x,5),'Estimate outside the observed range']}]});
   return series;
  }
  function drawMass(list){
@@ -1235,8 +1246,8 @@
   [...state.vehicles].forEach((vehicle,i)=>{
    const records=chronological(list.filter(r=>r.model===vehicle)),color=COLORS[i%COLORS.length],points=records.map((r,j)=>({x:j+1,y:phaseValue(r,p)})),fit=forecastFit(points,state.forecast);
    datasets.push({label:vehicle,data:points,backgroundColor:color,borderColor:color,showLine:true,tension:0,meta:records.map(r=>meta(r,p))});notes.push(fitLabel(vehicle,fit));
-   if(!fit.error){const next=records.length+1,prediction=fit.predict(next),curveEnd=Number.isFinite(prediction)&&prediction>=0?next:fit.max,curve=Array.from({length:81},(_,j)=>{const x=fit.min+(curveEnd-fit.min)*j/80;return {x,y:fit.predict(x)}});datasets.push(fitDataset(vehicle+' · '+window.EmissionRegression.labels[state.forecast],curve,fit,vehicle));
-    if(Number.isFinite(prediction)&&prediction>=0){datasets.push({label:vehicle+' · Next test forecast',data:[{x:next,y:prediction,forecastPoint:true}],showLine:false,tension:0,borderDash:[],borderWidth:1,pointStyle:'circle',pointRadius:5,borderColor:forecastColor(vehicle),backgroundColor:forecastColor(vehicle),meta:[{id:'Next test forecast',vehicle,details:[window.EmissionRegression.labels[state.forecast],'Estimate based on recorded tests']} ]});}
+   if(!fit.error){const next=records.length+1,prediction=fit.predict(next),curveEnd=Number.isFinite(prediction)&&prediction>=0?next:fit.max,curve=Array.from({length:81},(_,j)=>{const x=fit.min+(curveEnd-fit.min)*j/80;return {x,y:fit.predict(x)}});datasets.push(fitDataset(vehicle+' · '+window.EmissionRegression.labels[fit.method],curve,fit,vehicle));
+    if(Number.isFinite(prediction)&&prediction>=0){datasets.push({label:vehicle+' · Next test forecast',data:[{x:next,y:prediction,forecastPoint:true}],showLine:false,tension:0,borderDash:[],borderWidth:1,pointStyle:'circle',pointRadius:5,borderColor:forecastColor(vehicle),backgroundColor:forecastColor(vehicle),meta:[{id:'Next test forecast',vehicle,details:[window.EmissionRegression.labels[fit.method],'Estimate based on recorded tests']} ]});}
    }
   });
   make('timeTrend','scatter',[],datasets,UNIT[p],{scales:{x:{type:'linear',title:{display:true,text:'Test sequence within each vehicle'},ticks:{precision:0}},y:{beginAtZero:true,title:{display:true,text:p+' ('+UNIT[p]+')'}}}});fitNote('timeTrend',notes);
