@@ -148,4 +148,6 @@
  .cycle-scroll::-webkit-scrollbar-thumb{background:linear-gradient(90deg,#79b4a1,#408b78);border-radius:20px}
  .cycle-scroll::-webkit-scrollbar-thumb:hover{background:#277561}
 }
-.cycle-axis-title{text-align:center;color:#506960;font-size:13px;font-weight:600;line-height:1.4}
+.cycle-legend{display:flex;justify-content:center;align-items:center;gap:6px clamp(10px,2vw,24px);flex-wrap:wrap;color:#435e56;font-size:13px;font-weight:600;line-height:1.5}
+.cycle-legend span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.cycle-legend i{width:10px;height:10px;border-radius:50%}
