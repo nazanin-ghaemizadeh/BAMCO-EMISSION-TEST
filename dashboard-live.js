@@ -146,15 +146,15 @@
   const rows=[];
   for(const stage of stageFilter?[stageFilter]:[1,2])for(const vehicle of vehicles){
    const records=list.filter(r=>r.model===vehicle);
-   const counts=grades.map(()=>0);
+   const counts=grades.map(()=>0),members=grades.map(()=>[]);
    for(const r of records){
     // Use this test's recorded limits, not the latest vehicle or forecast limits.
     const grade=EmissionGrades.evaluate(r,stage).grade;
     const i=grades.indexOf(grade);
-    if(i>=0)counts[i]++;
+    if(i>=0){counts[i]++;members[i].push(insightTest(r,['CO2']))}
    }
    const total=counts.reduce((sum,n)=>sum+n,0);
-   if(total)rows.push({stage,vehicle,counts,total,tests:records.length});
+   if(total)rows.push({stage,vehicle,counts,members,total,tests:records.length});
   }
   if(!rows.length)return null;
   if(!rows.some(r=>r.counts.at(-1))){grades.pop();colors.pop();rows.forEach(r=>r.counts.pop())}
@@ -167,14 +167,14 @@
  function exceedancePareto(list){
   const affected=new Set();
   const bars=ALL.map(p=>{
-   let count=0,assessed=0;
+   let count=0,assessed=0;const members=[];
    list.forEach((r,i)=>{
     const limit=limitValue(r,p),actual=phaseValue(r,p);
     if(!(limit>0)||actual==null)return;
     assessed++;
-    if(actual>limit){count++;affected.add(i)}
+    if(actual>limit){count++;affected.add(i);members.push(insightTest(r,[p]))}
    });
-   return {name:p,count,assessed};
+   return {name:p,count,assessed,members};
   }).filter(b=>b.assessed).sort((a,b)=>b.count-a.count);
   if(!bars.length)return null;
   const total=bars.reduce((sum,b)=>sum+b.count,0);
@@ -216,15 +216,15 @@
   const cells=columns.map(()=>[]);
   let usable=false;
   for(let i=0;i<columns.length;i++)for(let j=i;j<columns.length;j++){
-   const pairs=[];
+   const pairs=[],members=[];
    for(let k=0;k<list.length;k++){
     const x=columns[i].values[k],y=columns[j].values[k];
-    if(Number.isFinite(x)&&Number.isFinite(y))pairs.push({x,y});
+    if(Number.isFinite(x)&&Number.isFinite(y)){pairs.push({x,y});const t=insightTest(list[k],[...new Set([columns[i].label,columns[j].label].filter(p=>ALL.includes(p)))]);for(const [col,v] of [[columns[i],x],[columns[j],y]])if(!ALL.includes(col.label)&&!t.readings.some(m=>m.p===col.label))t.readings.push({p:col.label,value:v,limit:null,unit:{Temperature:'°C',Humidity:'g/kg dry air',Pressure:'mbar'}[col.label]||''});members.push(t)}
    }
    const {r,p}=pairs.length>=3?EmissionRegression.analyze(pairs,'linear'):{};
    const valid=Number.isFinite(r);
    if(i<gases.length&&i!==j&&valid)usable=true;
-   const cell={n:pairs.length,r:valid?r:null,mark:i===j||!valid||!Number.isFinite(p)?'':p<.05?'✓':'✕'};
+   const cell={members,n:pairs.length,r:valid?r:null,mark:i===j||!valid||!Number.isFinite(p)?'':p<.05?'✓':'✕'};
    cells[i][j]=cells[j][i]=cell;
   }
   if(!usable)return null;
@@ -304,6 +304,30 @@
    before:detected?meanOf(valid.slice(0,split).map(r=>r.v)):null,after:detected?meanOf(valid.slice(split).map(r=>r.v)):null,
    first:split,last:valid.length-split};
  }
+ function normality(values){
+  const n=values.length;
+  if(n<8)return {n,reason:'At least 8 valid observations are needed.'};
+  const mean=meanOf(values),scale=Math.max(...values.map(v=>Math.abs(v-mean)));
+  if(!(scale>0))return {n,reason:'All observations are identical.'};
+  const z=values.map(v=>(v-mean)/scale),m2=meanOf(z.map(v=>v*v)),m3=meanOf(z.map(v=>v**3)),m4=meanOf(z.map(v=>v**4));
+  const skew=m3/m2**1.5,kurt=m4/m2**2,jb=n/6*(skew**2+(kurt-3)**2/4),p=Math.exp(-jb/2);
+  return {n,jb,p};
+ }
+ function histogramDensity(values,low,high,step){
+  if(values.length<2)return [];
+  const sorted=values.slice().sort((a,b)=>a-b),mean=meanOf(values),sd=Math.sqrt(meanOf(values.map(v=>(v-mean)**2))*values.length/(values.length-1));
+  if(!(sd>0))return [];
+  const iqr=quantile(sorted,.75)-quantile(sorted,.25);
+  const spread=iqr>0?Math.min(sd,iqr/1.34):sd,h=.9*spread*values.length**(-.2);
+  if(!(h>0))return [];
+  return Array.from({length:161},(_,i)=>{const x=low+(high-low)*i/160;return {x,y:step/(h*Math.sqrt(2*Math.PI))*values.reduce((sum,v)=>sum+Math.exp(-.5*((x-v)/h)**2),0)}});
+ }
+ function normalityNote(d){
+  const a=d.normality;
+  if(!Number.isFinite(a.p))return {kind:'unavailable',text:'Jarque–Bera normality test unavailable (n = '+a.n+'). '+a.reason};
+  const reject=a.p<.05,p=a.p<.0001?'p < 0.0001':'p = '+a.p.toFixed(4);
+  return {kind:reject?'nonsignificant':'significant',text:'Jarque–Bera normality test: '+(reject?'Normality is rejected':'Normality is not rejected')+' at 5% (JB = '+a.jb.toFixed(3)+', '+p+', n = '+a.n+').'+(a.n<20?' Approximate p-value; interpret small samples cautiously.':'')};
+ }
  function histogramData(list,p){
   const rows=distributionRows(list,p).filter(r=>r.v!=null);
   if(!rows.length)return null;
@@ -321,7 +345,8 @@
   });
   const total=b=>b.ok+b.over+b.unknown;
   const modal=bins.reduce((a,b)=>total(b)>total(a)?b:a);
-  return {kind:'histogram',p,n:rows.length,bins,limit,over:rows.filter(r=>r.limit!=null&&r.v>r.limit).length,unknown:rows.filter(r=>r.limit==null).length,modal,modalCount:total(modal)};
+  const values=rows.map(r=>r.v),normalityResult=normality(values),density=histogramDensity(values,start,start+count*step,step);
+  return {kind:'histogram',p,n:rows.length,bins,limit,normality:normalityResult,density,over:rows.filter(r=>r.limit!=null&&r.v>r.limit).length,unknown:rows.filter(r=>r.limit==null).length,modal,modalCount:total(modal)};
  }
  function imrData(list,p){
   const rows=distributionRows(list,p),valid=rows.filter(r=>r.v!=null);
@@ -387,12 +412,18 @@
   dialog.setAttribute('aria-labelledby','insightDetailsTitle');
   const el=(tag,cls,content)=>{const node=document.createElement(tag);if(cls)node.className=cls;if(content!=null)node.textContent=content;return node};
   const head=el('div','insight-details-head'),heading=el('h3','',title);heading.id='insightDetailsTitle';
-  const close=el('button','btn','Close');close.type='button';close.onclick=()=>dialog.close();head.append(heading,close);dialog.append(head);
+  const close=el('button','insight-dialog-close','×');close.type='button';close.setAttribute('aria-label','Close');close.onclick=()=>dialog.close();head.append(heading,close);dialog.append(head);
   const main=el('div','insight-details-body');
   const info=[...new Set(targets.map(t=>t.label).filter(Boolean))];
   if(info.length)main.append(el('div','insight-details-context',info.join(' · ')));
-  const tests=[...new Map(targets.flatMap(t=>t.tests).filter(Boolean).map(t=>[t.id+'|'+t.date,t])).values()];
-  main.append(el('div','insight-details-count',tests.length+' test'+(tests.length===1?'':'s')));
+  const byTest=new Map();
+  for(const t of targets.flatMap(t=>t.tests).filter(Boolean)){
+   const key=t.id+'|'+t.date,prior=byTest.get(key);
+   if(prior){for(const m of t.readings||[])if(!prior.readings.some(x=>x.p===m.p&&x.value===m.value&&x.unit===m.unit))prior.readings.push(m)}
+   else byTest.set(key,{...t,readings:[...(t.readings||[])]});
+  }
+  const tests=[...byTest.values()];
+  main.append(el('div','insight-details-count',tests.length?tests.length+' test'+(tests.length===1?'':'s'):'No recorded test linked to this chart element.'));
   const number=v=>v==null?'—':String(+Number(v).toPrecision(8));
   for(const t of tests){
    const item=el('article','insight-test-card');
@@ -454,7 +485,7 @@
   canvas.setAttribute('aria-label',titles[key]+(stage?' Stage '+stage:'')+'. '+details.join('. '));
   const minWidth=distribution?(key==='imr'?760:500):annual?Math.max(500,key==='yearBox'?130+data.years.length*104:140+data.years.length*65):key==='matrix'?132+data.labels.length*76:key==='shares'?800:Math.max(600,164+data.bars.length*100);
   const height=distribution?(key==='imr'?650:440):annual?440+Math.max(0,Math.ceil((data.years.length+1)/4)-1)*24:key==='matrix'?64+data.labels.length*44:key==='shares'?148+data.rows.length*106:392;
-  const interactive=annual||distribution,targets=[];
+  const interactive=true,targets=[];
   let previous=0;
   function paint(){
    const width=Math.max(minWidth,box.clientWidth-2);
@@ -478,9 +509,9 @@
   ctx.save();
   const ink='#163d3c',muted='#516c6a',light='#e1ebe7',teal='#16765f';
   const interactive=data.kind==='trade'||data.kind==='yearBox'||distributionKeys.includes(data.kind);
-  const unit=print?1.18:interactive?1.1:1;
+  const unit=print?1.18:1;
   const text=(s,x,y,sz=14,color=ink,bold=false,align='center',max=width)=>{
-   ctx.font=(bold?'bold ':'')+(sz*unit)+'px '+(print||interactive?'Arial, sans-serif':'"Times New Roman", serif');
+   ctx.font=(bold?'bold ':'')+(sz*unit)+'px '+(print&&!interactive?'Arial, sans-serif':'"Times New Roman", serif');
    ctx.textAlign=align;ctx.textBaseline='middle';ctx.fillStyle=color;
    ctx.fillText(String(s),x,y,max);
   };
@@ -500,7 +531,7 @@
    const rows=Math.ceil(items.length/perRow),rowHeight=24*unit;
    for(let i=0;i<rows;i++){
     const row=items.slice(i*perRow,(i+1)*perRow);
-    const widths=row.map(([label])=>{ctx.font=(12*unit)+'px Arial, sans-serif';return ctx.measureText(label).width+44*unit});
+    const widths=row.map(([label])=>{ctx.font=(12*unit)+'px "Times New Roman", serif';return ctx.measureText(label).width+44*unit});
     let x=(left+right-widths.reduce((a,b)=>a+b,0))/2;
     const y=height-14*unit-(rows-1-i)*rowHeight;
     row.forEach(([label,c,pattern],j)=>{
@@ -538,17 +569,18 @@
     return Y;
    }
    if(d.kind==='histogram'){
-    const legendHeight=legend([['At / below limit',green,'box'],['Above limit',red,'box'],['No limit',grey,'box'],...(d.limit!=null?[['Legal limit',red,[6,4]]]:[])]);
+    const legendHeight=legend([['At / below limit',green,'box'],['Above limit',red,'box'],['No limit',grey,'box'],...(d.limit!=null?[['Legal limit',red,[6,4]]]:[]),...(d.density.length?[['KDE',blue]]:[])]);
     const top=25*unit,bottom=height-48*unit-legendHeight;
     const total=b=>b.ok+b.over+b.unknown;
-    const Y=yAxis([0,...d.bins.map(total)],top,bottom,'Tests',true);
+    const Y=yAxis([0,...d.bins.map(total),...d.density.map(v=>v.y)],top,bottom,'Tests',true);
     const low=d.bins[0].lo,high=d.bins.at(-1).hi,X=v=>left+(v-low)/(high-low)*(right-left);
     d.bins.forEach(b=>{
      let base=0;for(const [key,c] of [['ok',green],['over',red],['unknown',grey]]){
       const size=b[key];if(size){const x=X(b.lo)+1,y=Y(base+size),w=Math.max(1,X(b.hi)-X(b.lo)-2),h=Y(base)-y;rect(x,y,w,h,c);rectHit(x,y,w,h,b.records[key],p+' · '+val(b.lo)+' – '+val(b.hi)+' '+measure+' · '+({ok:'At / below limit',over:'Above limit',unknown:'No limit'})[key]);}base+=size;
      }
     });
-    const skip=Math.max(1,Math.ceil(d.bins.length/6));
+    for(let i=1;i<d.density.length;i++){const a=d.density[i-1],b=d.density[i];line(X(a.x),Y(a.y),X(b.x),Y(b.y),blue,2.4*unit)}
+     const skip=Math.max(1,Math.ceil(d.bins.length/6));
     for(let i=0;i<=d.bins.length;i++)if(i%skip===0||i===d.bins.length){
      const v=i===d.bins.length?high:d.bins[i].lo;text(val(v),X(v),bottom+13*unit,11,muted,false,'center',Math.max(34,(right-left)/7));
     }
@@ -667,7 +699,7 @@
     row.shares.forEach((share,j)=>{
      if(!share)return;
      const x=left+offset*w/100,size=w*share/100;
-     rect(x,cy-h/2,size,h,colors[j]);
+     rect(x,cy-h/2,size,h,colors[j]);rectHit(x,cy-h/2,size,h,row.members[j],row.name+' · Stage '+row.stage+' · '+grades[j]+' · '+percent(share));
      if(offset)line(x,cy-h/2,x,cy+h/2,'#ffffffaa');
      const color=[2,3,4].includes(j)?'#132f29':'#ffffff';
      if(size>44*unit)text((size>(j===8?103:69)*unit?grades[j]+'  ':'')+percent(share),x+size/2,cy,14,color,true,'center',size-6);
@@ -685,7 +717,7 @@
    rows.forEach((row,i)=>{
     const cy=tableTop+(i+1.5)*rh;
     text(row.name,22,cy,14,ink,true,'left',left-30);
-    row.shares.forEach((share,j)=>text(percent(share),left+(j+.5)*cw,cy,14,share?ink:'#79908b',share>0,'center',cw-6));
+    row.shares.forEach((share,j)=>{text(percent(share),left+(j+.5)*cw,cy,14,share?ink:'#79908b',share>0,'center',cw-6);if(share)rectHit(left+j*cw,cy-rh/2,cw,rh,row.members[j],row.name+' · '+grades[j]+' · '+percent(share))});
     if(i<rows.length-1)line(16,cy+rh/2,width-16,cy+rh/2);
    });
   }else if(data.kind==='pareto'){
@@ -711,7 +743,7 @@
    const points=[];
    bars.forEach((b,i)=>{
     const x=left+step*(i+.5),w=Math.min(124,step*.5),h=b.count*(bottom-top)/max;
-    if(h)rect(x-w/2,bottom-h,w,h,palette[i],Math.min(h/2,5));
+    if(h){rect(x-w/2,bottom-h,w,h,palette[i],Math.min(h/2,5));rectHit(x-w/2,bottom-h,w,h,b.members,b.name+' · '+b.count+' exceedances');}
     const labelInside=h>=30;
     text(b.count,x,bottom-(labelInside?17:h+14),16,labelInside?'#fff':ink,true);
     text(b.name,x,bottom+18,15,ink,true);
@@ -720,7 +752,7 @@
    });
    points.forEach(([x,y],i)=>{if(i)line(points[i-1][0],points[i-1][1],x,y,ink,2.4)});
    points.forEach(([x,y,label,barTop],i)=>{
-    dot(x,y,'white',7);dot(x,y,ink,4.7);
+    dot(x,y,'white',7);dot(x,y,ink,4.7);pointHit(x,y,bars.slice(0,i+1).flatMap(b=>b.members),'Cumulative exceedances · '+label);
     // Keep an unboxed label clear of both the rising line and the bar's edge.
     const rise=points[i+1]?y-points[i+1][1]:0;
     let labelY=y-Math.max(20*unit,11*unit+rise*22*unit/step);
@@ -752,13 +784,14 @@
    labels.forEach((label,i)=>{
     text(label,left+(i+.5)*w,top-18,14,i<gasCount?teal:ink,true,'center',w-5);
     text(label,left-12,top+(i+.5)*h,14,i<gasCount?teal:ink,true,'right',left-18);
-    cells[i].forEach(({r,mark},j)=>{
+    cells[i].forEach(({r,mark,members,n},j)=>{
      const x=left+w*j,y=top+h*i;
      const [background,color]=cellColors(r);
      rect(x+1,y+1,w-2,h-2,background,4);
      const label=r==null?'—':(Math.abs(r)<.005?0:r).toFixed(2);
      text(label,x+w/2-(mark?8:0),y+h/2,14,color,true,'center',w-24);
      if(mark)symbol(mark,x+w/2+19*unit,y+h/2,color);
+     if(members.length)rectHit(x+1,y+1,w-2,h-2,members,labels[i]+' / '+labels[j]+' · Pearson r = '+label+' · n = '+n);
     });
    });
    if(print){
@@ -1208,7 +1241,9 @@
       for(const visual of visuals){
        start(group.subtitle,number,group.title);
        ctx.save();ctx.translate(50,175);
-       paintInsight(ctx,visual,1314,742,true);
+       if(visual.kind==='histogram'){
+        paintInsight(ctx,visual,1314,674,true);const note=normalityNote(visual);ctx.fillStyle='#f2f7f6';ctx.fillRect(0,686,1314,52);paintNoteIcon(ctx,note.kind,25,712,26);ctx.font='bold 17px "Times New Roman"';ctx.textAlign='left';ctx.textBaseline='middle';ctx.fillStyle='#234843';ctx.fillText(note.text,48,712,1248);
+       }else paintInsight(ctx,visual,1314,742,true);
        ctx.restore();
        await finish();
       }
@@ -1544,9 +1579,24 @@
    }
   }}},scales,...extra.options},plugins:[...(extra.plugins||[]),forecastHalos()]};
   if(frame){frame.config=config;return}
+  config.options.events=[...new Set([...config.options.events,'mousemove','mouseout','click'])];
+  config.options.onHover=(event,elements,chart)=>{chart.canvas.style.cursor=elements.some(e=>{const d=chart.data.datasets[e.datasetIndex];return !d.regression&&!!d.meta?.[e.index]})?'pointer':''};
+  config.options.onClick=(event,elements,chart)=>{
+   const hits=chart.getElementsAtEventForMode(event,'nearest',{intersect:true},false).filter(e=>{const d=chart.data.datasets[e.datasetIndex];return !d.regression&&!!d.meta?.[e.index]});
+   if(!hits.length)return;
+   const targets=hits.map(hit=>{
+    const d=chart.data.datasets[hit.datasetIndex],m=d.meta[hit.index],raw=d.data[hit.index],v=typeof raw==='object'?raw.y:raw;
+    const axisX=typeof raw==='object'&&raw.x!=null?(scales.x.title?.text||'X')+': '+fmt(raw.x,5):null;
+    const axisY=(scales.y.title?.text||d.label)+': '+(id.startsWith('gradeChart')&&state.vehicles.size>1?[...EmissionGrades.grades,'Above G+'][v]:fmt(v,5));
+    const label=[d.label,axisX,axisY,...(m.details||[])].filter(Boolean).join(' · ');
+    return {label:(raw?.forecastPoint?'Forecast estimate (not a measured test) · ':'')+label,tests:raw?.forecastPoint?[]:m.test?[m.test]:[]};
+   });
+   chart.tooltip?.setActiveElements([],{x:0,y:0});chart.update('none');
+   inspectHits(chart.canvas.closest('article')?.querySelector('h3')?.textContent||'Chart details',targets,chart.canvas);
+  };
   const chart=new Chart($(id),config);charts.push(chart);return chart;
  }
- function meta(r,p){return {id:r.id,date:r.date,vehicle:r.model,category:r.category,pollutant:p,limit:p?limitValue(r,p):null}}
+ function meta(r,p,phase='combined'){const test=insightTest(r,[p||'CO2']);if(phase!=='combined')test.readings=[{p:(p||'CO2')+' · '+(phase==='p1'?'Urban':'Extra Urban'),value:phaseValue(r,p||'CO2',phase),limit:null,unit:UNIT[p||'CO2']}];return {id:r.id,date:r.date,vehicle:r.model,category:r.category,pollutant:p,limit:p?limitValue(r,p):null,test}}
  function cycleWindow(labels,series){
   const rail=$('cycleScroll');
   let start=0,last=0,release;
@@ -1582,7 +1632,7 @@
  function thinBars(id,list,p){
   const limits=list.map(r=>limitValue(r,p));
   const datasets=cycleSpecs.map(([key,title])=>({
-   label:title,data:list.map(r=>phaseValue(r,p,key)),meta:list.map(r=>meta(r,p)),
+   label:title,data:list.map(r=>phaseValue(r,p,key)),meta:list.map(r=>meta(r,p,key)),
    backgroundColor:PHASE_COLORS[key],borderColor:PHASE_COLORS[key],borderWidth:1,
    maxBarThickness:28,categoryPercentage:.60,barPercentage:.96
   }));
@@ -1735,7 +1785,9 @@
   showInsight('trade',tradeData(list,state.tradeX,state.tradeY));
   showInsight('yearBox',yearBoxData(list,state.yearBoxPollutant));
   showInsight('change',changeData(list,state.changePollutant));
-  showInsight('histogram',histogramData(list,state.histogramPollutant));
+  const histogram=histogramData(list,state.histogramPollutant);
+  showInsight('histogram',histogram);
+  if(histogram)fitNote('insight-histogram',[normalityNote(histogram)]);
   showInsight('imr',imrData(list,state.imrPollutant));
   scatterByVehicle('mileageRelation',dateSorted,state.mileagePollutant,r=>r.mileage,'Mileage (km)',state.mileageForecast);
   if(state.vehicles.size===1){environmentChart('temperatureEnvironment',dateSorted,'temp1','temp2','°C');environmentChart('humidityEnvironment',dateSorted,'humidity1','humidity2','g/kg dry air');environmentChart('pressureEnvironment',dateSorted,'pressure1','pressure2','mbar');}
@@ -1779,7 +1831,7 @@
  function rootWaiting(){const root=$('dashboardPanel');if(!root||state.loaded)return;root.innerHTML='<div class="dashboard-loading" role="status"><strong>Dashboard is waiting for an authorized database session.</strong><p>Open Emission Test from BAMCO Task Management to load live records.</p><div class="waiting-actions"><a class="btn primary" href="https://nazanin-ghaemizadeh.github.io/BAMCO-TASK-MANAGEMENT/" target="_blank" rel="noopener noreferrer">Open Task Management</a><button class="btn" id="previewDashboard" type="button">Preview with sample record</button></div></div>';if($('previewDashboard'))$('previewDashboard').onclick=()=>{state.rows=[normalize(structuredClone(window.BAMCO_R83_SAMPLE))];state.loaded=true;state.preview=true;render()}}
  function activate(name){const dashboard=name==='dashboard';$('dashboardPanel').hidden=!dashboard;$('registerPanel').hidden=dashboard;$('pageNotice').hidden=dashboard;$('createTest').hidden=dashboard;$('dashboardTab').classList.toggle('is-active',dashboard);$('registerTab').classList.toggle('is-active',!dashboard);$('dashboardTab').toggleAttribute('aria-current',dashboard);$('registerTab').toggleAttribute('aria-current',!dashboard);if(dashboard){if(state.loaded){if(!rendered)render();refresh()}else if(window.BamcoCentral?.ready())refresh(true);else rootWaiting()}}
  $('dashboardTab').onclick=()=>activate('dashboard');$('registerTab').onclick=()=>activate('register');
- window.addEventListener('bamco:central-ready',()=>refresh(true));window.addEventListener('bamco:emission-tests-updated',()=>refresh(true));window.addEventListener('bamco:central-locked',event=>{if(!$('dashboardPanel').hidden&&!state.preview)$('dashboardPanel').innerHTML='<div class="dashboard-loading">'+esc(event.detail?.message||'Database connection is unavailable.')+'</div>'});
+ window.addEventListener('bamco:central-ready',()=>refresh(true));window.addEventListener('bamco:emission-tests-updated',()=>refresh(true));window.addEventListener('bamco:central-locked',event=>{document.getElementById('insightDetailsDialog')?.remove();if(!$('dashboardPanel').hidden&&!state.preview)$('dashboardPanel').innerHTML='<div class="dashboard-loading">'+esc(event.detail?.message||'Database connection is unavailable.')+'</div>'});
  setInterval(()=>{if(document.visibilityState==='visible'&&!$('dashboardPanel').hidden&&window.BamcoCentral?.ready())refresh()},60000);
  if(window.BamcoCentral?.ready())refresh(true);
 }());
