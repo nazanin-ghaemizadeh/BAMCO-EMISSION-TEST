@@ -914,8 +914,9 @@
        if(c){
         paintNoteIcon(ctx,c.best.length?'best':'unavailable',82,y+50,19);
         write(bestLabel(c),98,y+55,15,ink,true,199);
-        const score=scoreText(c.scores[method]);
-        write(error||c.reasons[method]||(c.count?(frame.id?.startsWith('gradeChart')?'CO₂ RMSE ':'RMSE ')+score+'   /   last '+c.count+' tests':'No validation score'),72,y+78,15,muted,true,225);
+        if(c.count)Object.entries(shortMethods).forEach(([key,name],i)=>{
+         write(name+': '+(c.reasons[key]?'N/A':scoreText(c.scores[key])),65+120*(i%2),y+71+16*Math.floor(i/2),13,c.best.includes(key)?'#007643':muted,true,115);
+        });
        }
       });
       if(lines.length>limit){
@@ -1089,18 +1090,18 @@
  function bestLabel(c){
   if(!c.count)return 'At least 8 valid tests needed';
   if(!c.best.length)return 'Too few comparable models';
-  return (c.best.length===1?'Lowest RMSE · ':'Tied · ')+c.best.map(k=>shortMethods[k]).join(' / ');
+  return (c.best.length===1?'Lowest RMSE: ':'Lowest RMSE (tie): ')+c.best.map(k=>shortMethods[k]).join(' / ');
  }
  function accuracyRow({vehicle,comparison:c,error},multi,grade){
   if(!c)return '';
   const badges=c.count?Object.entries(shortMethods).map(([k,label])=>{
    const won=c.best.includes(k),reason=c.reasons[k];
-   return '<span style="border-radius:7px;padding:5px 9px;background:'+(won?'#d8f1e4;color:#125b42':reason?'#f7ecdb;color:#775215':'white;color:#365756')+'">'+label+' '+(reason?esc(reason):scoreText(c.scores[k]))+'</span>';
+   return '<span style="border-radius:7px;padding:5px 9px;background:'+(won?'#d8f1e4;color:#007643':reason?'#f7ecdb;color:#775215':'white;color:#365756')+'">'+label+': '+(reason?esc(reason):scoreText(c.scores[k]))+'</span>';
   }).join(''):'';
   const prefix=multi?esc(vehicle)+' · ':'';
   return '<div class="forecast-accuracy" style="border-top:1px solid #d6e5df;padding-top:7px;display:flex;align-items:center;gap:7px;flex-wrap:wrap">'+
    noteIcon(c.best.length?'best':'unavailable')+'<strong style="font-weight:700;overflow-wrap:anywhere">'+prefix+bestLabel(c)+'</strong>'+
-   (c.count?'<span style="color:#506a65">'+(grade?'CO₂ (g/km) · ':'')+'Rolling RMSE · last '+c.count+' tests</span>':'')+badges+
+   (c.count?'<div style="display:flex;flex:0 0 100%;gap:7px;flex-wrap:wrap" aria-label="'+(grade?'CO₂ (g/km) · ':'')+'Rolling RMSE · last '+c.count+' tests">'+badges+'</div>':'')+
    (error?'<span style="color:#864c17">Selected model unavailable. '+esc(error)+'</span>':'')+'</div>';
  }
  function chartRenderer(state,frame=null){
