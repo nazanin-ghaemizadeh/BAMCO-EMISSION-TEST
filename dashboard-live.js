@@ -67,7 +67,7 @@
  }
  function distanceCell(c){
   const bar=c.pct==null?'':'<span class="delta-track" aria-hidden="true"><i style="'+(c.pct>0?'left':'right')+':50%;width:'+c.width+'%"></i></span>';
-  return '<td class="'+c.cls+'" title="'+esc(c.tip||c.actual)+'"><strong>'+c.actual+'</strong>'+
+  return '<td class="'+c.cls+'" aria-label="'+esc(c.tip||c.actual)+'"><strong>'+c.actual+'</strong>'+
    (c.local?'<small>'+c.local+'</small>':'')+(c.label?'<small>'+esc(c.label)+'</small>':'')+bar+'</td>';
  }
  const resultIcons={
@@ -77,7 +77,7 @@
   Total:'<svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18" fill="#dbece8"/><path d="M12 12h16v18H12z M16 9h8v6h-8z M16 20h8 M16 25h6" stroke="#226157" stroke-width="2" fill="#eef8f5" stroke-linejoin="round" stroke-linecap="round"/></svg>'
  };
  function resultIcon(key){
-  return '<span role="img" aria-label="'+key+'" title="'+key+'" style="display:inline-block;width:28px;height:28px;vertical-align:middle;line-height:0">'+resultIcons[key].replace('<svg ','<svg width="28" height="28" ')+'</span>';
+  return '<span role="img" aria-label="'+key+'"  style="display:inline-block;width:28px;height:28px;vertical-align:middle;line-height:0">'+resultIcons[key].replace('<svg ','<svg width="28" height="28" ')+'</span>';
  }
  const pageSize=6;
  function bindCompliancePages(){
@@ -103,7 +103,7 @@
   const rows=list.map((r,index)=>{
    const verdict=window.EmissionRegisterMath?.result(r);
    const key=verdict==='Pass'||verdict==='Fail'?verdict:'Unknown';
-   return '<tr'+(index>=pageSize?' hidden':'')+'><th scope="row" title="'+esc(r.id)+'">'+esc(r.id)+'</th>'+
+   return '<tr'+(index>=pageSize?' hidden':'')+'><th scope="row">'+esc(r.id)+'</th>'+
     '<td>'+esc(r.date||'—')+'</td>'+
     '<td>'+resultIcon(key)+'</td>'+
     data.rows[index].map(distanceCell).join('')+'</tr>';
@@ -112,7 +112,7 @@
    GAS.map(p=>'<th scope="col" style="color:#696969;text-align:center">'+p+' (g/km)</th>').join('')+
    '</tr><tr class="limit-band">'+
    '<th scope="col">Test ID</th><th scope="col">Test Date</th><th scope="col">Result</th>'+
-   data.headers.map(h=>'<th title="Legal limit">'+h+'</th>').join('')+
+   data.headers.map(h=>'<th>'+h+'</th>').join('')+
    '</tr></thead><tbody>'+rows+'</tbody></table><div class="delta-key"><span>More than 20% below</span><span>Within 20% below or at limit</span><span>Above limit</span><span>No result / limit</span></div></div>'+
    '<div class="compliance-footer">'+
    (list.length>pageSize?'<nav id="compliancePages" aria-label="Test pages"><button type="button" class="prev" disabled>Previous</button><span aria-live="polite">1–'+pageSize+' of '+list.length+'</span><button type="button" class="next">Next</button></nav>':'')+'</div></article>';
