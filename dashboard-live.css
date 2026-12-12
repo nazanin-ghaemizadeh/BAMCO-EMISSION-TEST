@@ -299,3 +299,34 @@
 .report-section .chart-result-card.result-best{--result-accent:#96701d;--result-bg:#faf7ed;--result-border:#eae2ca;--result-ink:#796021}
 .report-section .forecast-accuracy{border-top:1px dotted var(--result-accent)}
 @media(max-width:460px){.report-section .chart-result-card{padding:12px 30px 12px 12px}.report-section .chart-result-pin{right:9px}}
+
+
+/* Configurable PDF export, using the dashboard's typography and palette. */
+#reportOptionsDialog{box-sizing:border-box;width:min(920px,calc(100vw - 28px));max-height:88vh;max-height:88dvh;padding:0;border:1px solid #cfe2d9;border-radius:16px;background:#fff;color:#244a43;box-shadow:0 24px 80px #173f3b40;overflow:hidden}
+#reportOptionsDialog::backdrop{background:#102e3b80;backdrop-filter:blur(3px)}
+#reportOptionsDialog,#reportOptionsDialog *{box-sizing:border-box;font-family:"Times New Roman",Times,serif!important}
+.report-options-form{display:flex;flex-direction:column;max-height:88vh;max-height:88dvh;margin:0}
+.report-options-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:18px 22px;background:#eff7f3;border-bottom:1px solid #dce8e1;flex-shrink:0}
+.report-options-head h3{margin:0 0 5px;font-size:23px;color:#205748}
+.report-options-head p{margin:0;font-size:15px;color:#60756b}
+.report-options-tools{display:flex;flex-wrap:wrap;gap:8px;padding:12px 22px;border-bottom:1px solid #e3ebe6;flex-shrink:0}
+.report-options-tools button,.report-field-all{cursor:pointer;border:1px solid #d4e4dc;background:#fff;color:#28644f;border-radius:7px;padding:6px 10px;font-size:13px}
+.report-options-tools button:hover,.report-field-all:hover{background:#e8f4ec}
+.report-options-body{min-height:0;overflow:auto;overscroll-behavior:contain;padding:8px 22px 18px;scrollbar-width:thin;scrollbar-color:#77aa9c #edf5f2}
+.report-options-chapter h4{margin:18px 0 9px;color:#2e6a58;font-size:16px;font-weight:600}
+.report-option-card{border:1px solid #d8e6de;border-radius:10px;padding:12px 14px;margin-bottom:8px;background:#fcfefd}
+.report-chart-toggle{display:flex;align-items:center;gap:9px;font-size:16px;font-weight:600;cursor:pointer}
+#reportOptionsDialog input[type=checkbox]{width:15px;height:15px;margin:0;flex-shrink:0;accent-color:#206c56;cursor:pointer}
+.report-option-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px;margin-top:12px}
+.report-option-fields fieldset{margin:0;padding:9px 10px 10px;min-width:0;border:1px solid #e0ebe5;border-radius:8px;background:#fff}
+.report-option-fields legend{font-size:13px;color:#60756b;padding:0 5px}
+.report-option-values{display:flex;flex-wrap:wrap;gap:6px}
+.report-choice{display:flex;gap:6px;align-items:center;padding:5px 8px;border:1px solid #e3ebe6;border-radius:6px;font-size:13px;cursor:pointer}
+.report-choice:has(input:checked){background:#e7f4ec;border-color:#c5e0d0;color:#1b6047}
+.report-field-all{font-size:12px;margin-top:8px;padding:4px 8px}
+.report-option-card.is-disabled{background:#f6f7f6}
+.report-option-card.is-disabled .report-option-fields{opacity:.42}
+.report-options-footer{display:flex;align-items:center;justify-content:flex-end;gap:9px;flex-shrink:0;padding:14px 22px;border-top:1px solid #dce8e1;background:#fff}
+.report-options-count{margin-right:auto;font-size:14px;color:#60756b}
+.report-options-footer button:disabled{opacity:.45;cursor:not-allowed}
+@media(max-width:600px){.report-options-head,.report-options-tools,.report-options-footer{padding:12px}.report-options-body{padding:5px 12px 12px}.report-options-footer{flex-wrap:wrap}.report-options-count{flex:0 0 100%}}
