@@ -1064,17 +1064,20 @@
   document.getElementById('reportOptionsDialog')?.remove();
   const spec=reportOptions(source.vehicles.size===1,source),selection=reportDefaultSelection(spec);
   const dialog=document.createElement('dialog');dialog.id='reportOptionsDialog';dialog.setAttribute('aria-labelledby','reportOptionsTitle');
-  dialog.innerHTML='<form class="report-options-form"><header class="report-options-head"><div><h3 id="reportOptionsTitle">Configure PDF report</h3><p>Choose charts and the dropdown values to include.</p></div><button type="button" class="insight-dialog-close" aria-label="Close">×</button></header><div class="report-options-tools"><button type="button" data-bulk="current">Current selections</button><button type="button" data-bulk="all">Select all charts</button><button type="button" data-bulk="none">Clear all</button></div><div class="report-options-body"></div><footer class="report-options-footer"><div class="report-options-count" aria-live="polite"></div><button type="button" class="btn" data-cancel>Cancel</button><button type="submit" class="btn primary">Download PDF</button></footer></form>';
+  dialog.innerHTML='<form class="report-options-form"><header class="report-options-head"><div><h3 id="reportOptionsTitle">Configure PDF report</h3><p>Choose charts and the dropdown values to include.</p></div><button type="button" class="insight-dialog-close" aria-label="Close">×</button></header><div class="report-options-tools"><button type="button" data-bulk="current">Current selections</button><button type="button" data-bulk="all">Select all charts</button><button type="button" data-bulk="none">Clear all</button></div><div class="report-options-layout"><nav class="report-options-nav" aria-label="Report sections"></nav><div class="report-options-body"></div></div><footer class="report-options-footer"><div class="report-options-count" aria-live="polite"></div><button type="button" class="btn" data-cancel>Cancel</button><button type="submit" class="btn primary">Download PDF</button></footer></form>';
   const form=dialog.querySelector('form'),body=dialog.querySelector('.report-options-body'),count=dialog.querySelector('.report-options-count'),submit=dialog.querySelector('[type=submit]');
   const fields=(item)=>item.fields.map(f=>'<fieldset data-field="'+f.key+'"><legend>'+esc(f.label)+'</legend><div class="report-option-values">'+f.options.map(([value,label])=>'<label class="report-choice"><input type="checkbox" value="'+esc(value)+'" '+(selection[item.key].fields[f.key].includes(value)?'checked':'')+'><span>'+esc(label)+'</span></label>').join('')+'</div><button type="button" class="report-field-all">All / none</button></fieldset>').join('');
-  body.innerHTML=[1,2,3,4,5].map(chapter=>{
+  const chapters=[1,2,3,4,5].filter(n=>spec.some(item=>item.chapter===n));
+  const nav=dialog.querySelector('.report-options-nav');
+  nav.innerHTML='<div class="report-nav-title">REPORT SECTIONS</div>'+chapters.map(n=>'<button type="button" class="report-nav-item" data-section="'+n+'">'+chapterIcon(n)+'<span>'+esc(chaptersUI[n][0])+'<small>'+spec.filter(item=>item.chapter===n).length+' items</small></span><i class="report-nav-count"></i></button>').join('');
+  body.innerHTML=chapters.map(chapter=>{
    const items=spec.filter(x=>x.chapter===chapter);if(!items.length)return '';
-   return '<section class="report-options-chapter"><h4>'+chapterIcon(chapter)+'<span>'+esc(chaptersUI[chapter][0])+'</span><small>'+items.length+' items</small></h4>'+items.map(item=>'<article class="report-option-card" data-key="'+item.key+'"><div class="report-option-main"><div class="report-thumb" aria-label="Chart preview"><div class="report-thumb-media">'+reportPreviewSample(item.key)+'</div><span class="report-thumb-label">Illustrative sample</span></div><div class="report-option-info"><label class="report-chart-toggle"><input type="checkbox" class="report-chart-check" checked><span>'+esc(item.title)+'</span></label><p class="report-chart-desc">'+esc(reportChartDescriptions[item.key]||'')+'</p><div class="report-badges"></div></div></div>'+(item.fields.length?'<div class="report-option-fields">'+fields(item)+'</div>':'')+'</article>').join('')+'</section>';
+   return '<section class="report-options-chapter" data-section="'+chapter+'" id="reportExportChapter'+chapter+'"><h4>'+chapterIcon(chapter)+'<span>'+esc(chaptersUI[chapter][0])+'</span><small>'+items.length+' items</small></h4><div class="report-chapter-cards">'+items.map(item=>'<article class="report-option-card" data-key="'+item.key+'"><header class="report-option-header"><label class="report-chart-toggle"><input type="checkbox" class="report-chart-check" checked><span>'+esc(item.title)+'</span></label><p class="report-chart-desc">'+esc(reportChartDescriptions[item.key]||'')+'</p></header><div class="report-option-main"><div class="report-option-visual"><div class="report-thumb" aria-label="Chart preview"><div class="report-thumb-media">'+reportPreviewSample(item.key)+'</div><span class="report-thumb-label is-sample">Illustrative sample</span></div><div class="report-badges"></div></div><div class="report-option-info">'+(item.fields.length?'<div class="report-option-fields">'+fields(item)+'</div>':'<p class="report-no-options">No additional settings required.</p>')+'</div></div></article>').join('')+'</div></section>';
   }).join('');
   const previewCache=new Map(),previewQueue=new Map();let previewScheduled=false;
   function queuePreview(item,entry,card){
    const signature=JSON.stringify(item.fields.map(f=>entry.fields[f.key]?.[0]||f.initial));
-   const previous=previewCache.get(item.key);if(previous===signature)return;
+   const previous=previewCache.get(item.key);if(previous===signature){previewQueue.delete(item.key);return}
    previewQueue.set(item.key,{item,entry:{fields:structuredClone(entry.fields)},card,signature});
    if(!previewScheduled){previewScheduled=true;requestAnimationFrame(flushPreview)}
   }
@@ -1105,9 +1108,24 @@
     badges.innerHTML=item.fields.map(f=>{const values=selection[item.key].fields[f.key];const labels=values.map(v=>f.options.find(([k])=>k===v)?.[1]||v);const label=f.key==='method'&&values[0]==='best'?'Best forecast':labels[0]||'None';return '<span class="report-badge">'+esc(f.label)+': '+esc(label)+(labels.length>1?' +'+(labels.length-1):'')+'</span>'}).join('');
     if(enabled){n++;queuePreview(item,selection[item.key],card)}
    }
-   count.textContent=invalid?'Choose at least one value for each selected field.':n+' of '+spec.length+' sections selected';
+   for(const chapter of chapters){
+    const members=spec.filter(x=>x.chapter===chapter),enabled=members.filter(x=>selection[x.key].enabled).length;
+    nav.querySelector('[data-section="'+chapter+'"] .report-nav-count').textContent=enabled+'/'+members.length;
+   }
+   count.textContent=invalid?'Choose at least one value for each selected field.':n+' of '+spec.length+' items selected';
    submit.disabled=invalid||!n;
   }
+  function syncChapter(){
+   const top=body.getBoundingClientRect().top+36;
+   const active=chapters.filter(n=>body.querySelector('#reportExportChapter'+n).getBoundingClientRect().top<=top).at(-1)||chapters[0];
+   nav.querySelectorAll('.report-nav-item').forEach(button=>button.classList.toggle('is-active',Number(button.dataset.section)===active));
+  }
+  nav.addEventListener('click',e=>{
+   const button=e.target.closest('.report-nav-item');if(!button)return;
+   const section=body.querySelector('#reportExportChapter'+button.dataset.section);
+   body.scrollTo({top:body.scrollTop+section.getBoundingClientRect().top-body.getBoundingClientRect().top-10,behavior:'smooth'});
+  });
+  body.addEventListener('scroll',syncChapter,{passive:true});
   dialog.querySelector('.insight-dialog-close').onclick=()=>dialog.close();
   dialog.querySelector('[data-cancel]').onclick=()=>dialog.close();
   form.addEventListener('change',sync);
@@ -1125,7 +1143,7 @@
    let result=null;
    form.onsubmit=e=>{e.preventDefault();sync();if(submit.disabled)return;result=structuredClone(selection);dialog.close()};
    dialog.addEventListener('close',()=>{dialog.remove();resolve(result)},{once:true});
-   dialog.showModal();sync();
+   dialog.showModal();sync();syncChapter();
   });
  }
  let exporting=false;
@@ -1580,7 +1598,9 @@
   root.innerHTML=(state.preview?'<div class="dashboard-demo-notice">Preview mode uses the bundled sample record. Open this module from BAMCO Task Management for live central data.</div>':'')+
    '<section class="dashboard-filter-bar"><div class="dashboard-filter-grid">'+vehiclePicker()+'<label>From Solar Date<input id="dfFrom" inputmode="numeric" placeholder="1405/01/01" value="'+esc(state.pendingFrom)+'"></label><label>To Solar Date<input id="dfTo" inputmode="numeric" placeholder="1405/12/29" value="'+esc(state.pendingTo)+'"></label><div class="dashboard-filter-actions"><button class="btn" id="applyDashboardFilters">Apply</button><button class="btn" id="resetDashboardFilters">Reset</button>'+(list.length?'<button class="btn" id="exportResultsPDF" title="Choose charts and options for your PDF report" disabled>Export PDF</button>':'')+'</div></div></section>'+
    (list.length?sectionsHTML(list):'<div class="dashboard-empty">'+(state.vehicles.size?'No tests match the selected vehicle and Solar Hijri date range.':'Select a Commercial Name above to display charts.')+'</div>');
-  bind();if(list.length){const first=root.querySelector('.report-section');requestAnimationFrame(()=>{if(first?.isConnected){
+  bind();if(list.length){const first=root.querySelector('.report-section');
+   // One separator between complete cards, including their notes and scroll rails.
+   first?.querySelectorAll('article.dashboard-card').forEach((card,i)=>{if(!i)return;const separator=document.createElement('div');separator.className='chart-section-divider';separator.setAttribute('aria-hidden','true');card.before(separator)});requestAnimationFrame(()=>{if(first?.isConnected){
    draw(list);
    root.querySelectorAll(".dashboard-heatmap,.insight-frame").forEach(bindChartScroll);
    const button=$('exportResultsPDF');
