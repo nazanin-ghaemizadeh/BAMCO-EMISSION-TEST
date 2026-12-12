@@ -236,7 +236,9 @@
    cursor+=484;
    for(const line of lines){
     if(cursor>1310){finish();start(heading+'  /  continued');cursor=210}
-    write(line,60,cursor,16,muted,false,880);cursor+=24;
+    const marked=/^[✓✕] /.test(line);
+    if(marked)write(line[0],60,cursor,19,line[0]==='✓'?green:red,true,22);
+    write(marked?line.slice(2):line,marked?86:60,cursor,16,muted,false,marked?854:880);cursor+=24;
    }
    cursor+=26;
   }
@@ -252,7 +254,7 @@
   const over=list.filter(r=>ALL.some(p=>{const v=phaseValue(r,p,'combined'),l=limitValue(r,p);return v!=null&&l>0&&v>l})).length;
   const envValid=list.filter(r=>r.temp1>=20&&r.temp1<=30&&r.temp2>=20&&r.temp2<=30&&r.humidity1>5.5&&r.humidity1<=12.2&&r.humidity2>5.5&&r.humidity2<=12.2).length;
   root.innerHTML=(state.preview?'<div class="dashboard-demo-notice">Preview mode uses the bundled sample record. Open this module from BAMCO Task Management for live central data.</div>':'')+
-   '<section class="dashboard-filter-bar"><div class="dashboard-filter-grid">'+vehiclePicker()+'<label>From Solar Date<input id="dfFrom" inputmode="numeric" placeholder="1405/01/01" value="'+esc(state.pendingFrom)+'"></label><label>To Solar Date<input id="dfTo" inputmode="numeric" placeholder="1405/12/29" value="'+esc(state.pendingTo)+'"></label><div class="dashboard-filter-actions"><button class="btn primary" id="applyDashboardFilters">Apply</button><button class="btn" id="resetDashboardFilters">Reset</button>'+(list.length?'<button class="btn primary" id="exportResultsPDF" title="Download applied dashboard results" disabled>Export PDF</button>':'')+'</div></div></section>'+
+   '<section class="dashboard-filter-bar"><div class="dashboard-filter-grid">'+vehiclePicker()+'<label>From Solar Date<input id="dfFrom" inputmode="numeric" placeholder="1405/01/01" value="'+esc(state.pendingFrom)+'"></label><label>To Solar Date<input id="dfTo" inputmode="numeric" placeholder="1405/12/29" value="'+esc(state.pendingTo)+'"></label><div class="dashboard-filter-actions"><button class="btn" id="applyDashboardFilters">Apply</button><button class="btn" id="resetDashboardFilters">Reset</button>'+(list.length?'<button class="btn" id="exportResultsPDF" title="Download applied dashboard results" disabled>Export PDF</button>':'')+'</div></div></section>'+
    (state.vehicles.size?'<div class="dashboard-kpis">'+[['Filtered Tests',list.length],['Vehicles',new Set(list.map(r=>r.model)).size],['Tests Above a Limit',over],['Environment Valid',envValid],['Categories',new Set(list.map(r=>r.category).filter(Boolean)).size]].map((x,i)=>'<div class="dashboard-kpi '+(i===2&&over?'alert':'')+'"><span>'+x[0]+'</span><strong>'+x[1]+'</strong></div>').join('')+'</div>':'')+
    (list.length?sectionsHTML(list):'<div class="dashboard-empty">'+(state.vehicles.size?'No tests match the selected vehicle and Solar Hijri date range.':'Select a Commercial Name above to display charts.')+'</div>');
   bind();if(list.length){const first=root.querySelector('canvas');requestAnimationFrame(()=>{if(first?.isConnected){
@@ -333,7 +335,8 @@
   if(!$(id))return;const box=$(id).closest('.chart-box');
   const note=document.createElement('div');
   note.style.cssText='white-space:pre-line;font-size:13px;line-height:1.75;padding:10px;color:#234843;background:#f2f7f6;border-radius:8px;margin-top:8px';
-  note.textContent=notes.join('\n');
+  note.innerHTML=notes.map(line=>esc(line).replace(/^([✓✕]) /,(_,mark)=>
+   '<span aria-hidden="true" style="color:'+(mark==='✓'?'#13764c':'#bd343b')+';font-size:16px;font-weight:bold;margin-right:5px">'+mark+'</span> ')).join('\n');
   box.after(note);
  }
  function fitLabel(vehicle,fit){
@@ -341,7 +344,8 @@
   if(!Number.isFinite(fit.r))return prefix+'Pearson correlation cannot be calculated from these data.';
   const verdict=!Number.isFinite(fit.p)?'There are too few tests to assess significance':
    fit.p<0.05?'The linear correlation is statistically significant':'The linear correlation is not statistically significant';
-  return prefix+verdict+' (Pearson r = '+fit.r.toFixed(3)+').';
+  const mark=Number.isFinite(fit.p)?(fit.p<0.05?'✓ ':'✕ '):'';
+  return mark+prefix+verdict+' (Pearson r = '+fit.r.toFixed(3)+').';
  }
  function forecastColor(vehicle){return state.vehicles.size>1?COLORS[[...state.vehicles].indexOf(vehicle)%COLORS.length]:FORECAST_COLOR}
  function fitDataset(label,points,fit,vehicle){return {label,data:points,borderColor:forecastColor(vehicle),backgroundColor:forecastColor(vehicle),borderWidth:1,showLine:true,borderDash:state.vehicles.size>1?[5,4]:[],tension:0,pointRadius:0,pointHitRadius:0,regression:true}}
