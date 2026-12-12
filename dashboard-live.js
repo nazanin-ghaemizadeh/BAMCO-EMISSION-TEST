@@ -47,8 +47,36 @@
   const margin=limit-result,ratio=100*margin/limit,cls=margin<0?'over':ratio<=20?'near':'ok';
   return '<td class="'+cls+'" title="Result: '+fmt(result,4)+' '+unit+' | Limit: '+fmt(limit,4)+' '+unit+'"><strong>'+(margin>=0?'+':'')+fmt(margin,4)+' '+unit+'</strong><small>'+(ratio>=0?'+':'')+fmt(ratio,1)+'%</small></td>';
  }
+ const resultIcons={
+  Pass:'<svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17" fill="#e5f4ec" stroke="#18804e" stroke-width="2"/><circle cx="14" cy="16" r="1.8" fill="#18804e"/><circle cx="26" cy="16" r="1.8" fill="#18804e"/><path d="M11.5 23 Q20 34 28.5 23" fill="none" stroke="#18804e" stroke-width="2.3" stroke-linecap="round"/></svg>',
+  Fail:'<svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17" fill="#ffe7e7" stroke="#c34648" stroke-width="2"/><path d="M11 15 L16 16 M24 16 L29 15" fill="none" stroke="#c34648" stroke-width="2" stroke-linecap="round"/><circle cx="14" cy="18.5" r="1.5" fill="#c34648"/><circle cx="26" cy="18.5" r="1.5" fill="#c34648"/><path d="M13 29 Q20 21 27 29" fill="none" stroke="#c34648" stroke-width="2" stroke-linecap="round"/><path d="M29 20 Q25 26 29 27.5 Q33 26 29 20" fill="#d2575b"/></svg>',
+  Unknown:'<svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17" fill="#eef0f3" stroke="#788291" stroke-width="2"/><path d="M14 15a6 6 0 1 1 9 5q-3 1-3 4" stroke="#646f7e" stroke-width="2.5" fill="none" stroke-linecap="round"/><circle cx="20" cy="29" r="1.6" fill="#646f7e"/></svg>',
+  Total:'<svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="18" fill="#dbece8"/><path d="M12 12h16v18H12z M16 9h8v6h-8z M16 20h8 M16 25h6" stroke="#226157" stroke-width="2" fill="#eef8f5" stroke-linejoin="round" stroke-linecap="round"/></svg>'
+ };
+ function resultIcon(key){
+  return '<span role="img" aria-label="'+key+'" title="'+key+'" style="display:inline-block;width:28px;height:28px;vertical-align:middle;line-height:0">'+resultIcons[key].replace('<svg ','<svg width="28" height="28" ')+'</span>';
+ }
+ function resultSummary(counts){
+  const badges=[['Total','Total tests','#204e46'],['Pass','Passed','#176946'],['Fail','Failed','#ae343d'],['Unknown','Unknown','#525d6d']];
+  return '<div role="group" aria-label="Test results" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));gap:10px;padding:12px 8px;background:#f2f7f6;border:1px solid #e4efeb;border-radius:10px;margin-top:12px">'+
+   badges.map(([key,label,color])=>'<div style="display:flex;align-items:center;justify-content:center;gap:8px;color:'+color+'">'+resultIcon(key)+'<span style="font-size:14px;font-weight:600">'+label+'</span><strong style="font-size:21px;color:inherit;font-variant-numeric:tabular-nums">'+counts[key]+'</strong></div>').join('')+'</div>';
+ }
  function heatmapHTML(list){
-  return '<article class="dashboard-card wide"><div class="dashboard-card-head"><h3>Distance to Emission Limit</h3></div><div class="dashboard-heatmap"><table><thead><tr><th scope="col" style="color:#696969;width:1%;text-align:left;padding-right:4px">Test ID</th><th scope="col" style="color:#696969;width:1%;text-align:left;padding-left:4px">Test Date</th>'+GAS.map(p=>'<th scope="col" style="color:#696969;text-align:center">'+p+'</th>').join('')+'</tr></thead><tbody>'+list.map(r=>'<tr><th scope="row" style="text-align:left;padding-right:4px;color:#000">'+esc(r.id)+'</th><td style="white-space:nowrap;min-width:0;text-align:left;padding:9px 36px 9px 4px">'+esc(r.date||'—')+'</td>'+GAS.map(p=>distanceCell(r,p)).join('')+'</tr>').join('')+'</tbody></table></div></article>';
+  const counts={Total:list.length,Pass:0,Fail:0,Unknown:0};
+  const rows=list.map(r=>{
+   const verdict=window.EmissionRegisterMath?.result(r);
+   const key=verdict==='Pass'||verdict==='Fail'?verdict:'Unknown';
+   counts[key]++;
+   return '<tr><th scope="row" style="text-align:left;padding-right:4px;color:#000">'+esc(r.id)+'</th>'+
+    '<td style="white-space:nowrap;min-width:0;text-align:left;padding:9px 14px 9px 4px">'+esc(r.date||'—')+'</td>'+
+    '<td style="min-width:58px;text-align:center;padding:4px 10px">'+resultIcon(key)+'</td>'+
+    GAS.map(p=>distanceCell(r,p)).join('')+'</tr>';
+  }).join('');
+  return '<article class="dashboard-card wide"><div class="dashboard-card-head"><h3>Distance to Emission Limit</h3></div><div class="dashboard-heatmap"><table><thead><tr>'+
+   '<th scope="col" style="color:#696969;width:1%;text-align:left;padding-right:4px">Test ID</th><th scope="col" style="color:#696969;width:1%;text-align:left;padding-left:4px">Test Date</th>'+
+   '<th scope="col" style="color:#696969;width:1%;text-align:center">Result</th>'+
+   GAS.map(p=>'<th scope="col" style="color:#696969;text-align:center">'+p+'</th>').join('')+
+   '</tr></thead><tbody>'+rows+'</tbody></table></div>'+resultSummary(counts)+'</article>';
  }
  function regressionSelect(id,current){return '<label class="chart-control">Prediction<select id="'+id+'">'+Object.entries(window.EmissionRegression.labels).map(([key,label])=>'<option value="'+key+'" '+(key===current?'selected':'')+'>'+label+'</option>').join('')+'</select></label>'}
  function environmentControls(id){return pollutantSelect(id+'Pollutant',state[id+'Pollutant']||'CO2')+'<label class="chart-control">Cycle<select id="'+id+'Phase"><option value="p1" '+(state[id+'Phase']==='p1'?'selected':'')+'>Urban</option><option value="p2" '+(state[id+'Phase']==='p2'?'selected':'')+'>Extra Urban</option></select></label>'+regressionSelect(id+'Forecast',state[id+'Forecast'])}
