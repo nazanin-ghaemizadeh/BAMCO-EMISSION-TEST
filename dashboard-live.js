@@ -63,7 +63,7 @@
    c.local=headers[i]==='Per test'?'Limit '+(c.limit?gasNumber(c.limit):'—'):'';
    c.width=50*Math.abs(c.pct||0)/scale;
   }));
-  return {rows,headers};
+  return {rows,headers,scale};
  }
  function distanceCell(c){
   const bar=c.pct==null?'':'<span class="delta-track" aria-hidden="true"><i style="'+(c.pct>0?'left':'right')+':50%;width:'+c.width+'%"></i></span>';
@@ -79,22 +79,44 @@
  function resultIcon(key){
   return '<span role="img" aria-label="'+key+'" title="'+key+'" style="display:inline-block;width:28px;height:28px;vertical-align:middle;line-height:0">'+resultIcons[key].replace('<svg ','<svg width="28" height="28" ')+'</span>';
  }
+ const pageSize=10;
+ function bindCompliancePages(){
+  const pager=$('compliancePages');
+  if(!pager?.querySelector)return;
+  const table=$('complianceTable'),rows=table.tBodies[0].rows;
+  const prev=pager.querySelector('.prev'),next=pager.querySelector('.next'),status=pager.querySelector('span');
+  let page=0;
+  function show(n){
+   page=Math.max(0,Math.min(n,Math.ceil(rows.length/pageSize)-1));
+   const start=page*pageSize,end=Math.min(start+pageSize,rows.length);
+   Array.from(rows).forEach((row,i)=>row.hidden=i<start||i>=end);
+   prev.disabled=!page;
+   next.disabled=end===rows.length;
+   status.textContent=(start+1)+'–'+end+' of '+rows.length;
+   if(table.getBoundingClientRect().top<0)table.scrollIntoView({block:'start'});
+  }
+  prev.onclick=()=>show(page-1);
+  next.onclick=()=>show(page+1);
+ }
  function heatmapHTML(list){
   const data=complianceData(list);
   const rows=list.map((r,index)=>{
    const verdict=window.EmissionRegisterMath?.result(r);
    const key=verdict==='Pass'||verdict==='Fail'?verdict:'Unknown';
-   return '<tr><th scope="row" style="text-align:left;padding-right:20px;color:#000">'+esc(r.id)+'</th>'+
+   return '<tr'+(index>=pageSize?' hidden':'')+'><th scope="row" style="text-align:left;padding-right:20px;color:#000">'+esc(r.id)+'</th>'+
     '<td style="white-space:nowrap;min-width:0;text-align:left;padding:9px 23px 9px 4px">'+esc(r.date||'—')+'</td>'+
     '<td style="min-width:58px;text-align:center;padding:4px 65px 4px 12px">'+resultIcon(key)+'</td>'+
     data.rows[index].map(distanceCell).join('')+'</tr>';
   }).join('');
-  return '<article class="dashboard-card wide"><div class="dashboard-card-head"><h3>'+esc(titles.limits)+'</h3></div><div class="dashboard-heatmap"><table><thead><tr>'+
+  return '<article class="dashboard-card wide"><div class="dashboard-card-head"><h3>'+esc(titles.limits)+'</h3></div><div class="dashboard-heatmap"><table id="complianceTable"><thead><tr><th colspan="3" aria-hidden="true"></th>'+
+   GAS.map(p=>'<th scope="col" style="color:#696969;text-align:center">'+p+' (g/km)</th>').join('')+
+   '</tr><tr class="limit-band">'+
    '<th scope="col" style="color:#696969;width:1%;text-align:left;padding-right:20px">Test ID</th><th scope="col" style="color:#696969;width:1%;text-align:left;padding-left:4px;padding-right:23px">Test Date</th>'+
    '<th scope="col" style="color:#696969;width:1%;text-align:center;padding:8px 65px 8px 12px">Result</th>'+
-   GAS.map(p=>'<th scope="col" style="color:#696969;text-align:center">'+p+'</th>').join('')+
-   '</tr><tr class="limit-band"><th colspan="3" scope="row">Legal Limit (g/km)</th>'+data.headers.map(h=>'<th>'+h+'</th>').join('')+
-   '</tr></thead><tbody>'+rows+'</tbody></table><div class="delta-key"><span>More than 20% below</span><span>Within 20% below or at limit</span><span>Above limit</span><span>No result / limit</span><span>Legal limit</span></div></div></article>';
+   data.headers.map(h=>'<th title="Legal limit">'+h+'</th>').join('')+
+   '</tr></thead><tbody>'+rows+'</tbody></table><div class="delta-key"><span>More than 20% below</span><span>Within 20% below or at limit</span><span>Above limit</span><span>No result / limit</span><span>Legal limit (0%)</span></div></div>'+
+   '<div class="compliance-footer"><div>Bar scale &nbsp; −'+fmt(data.scale,2)+'% &nbsp; | &nbsp; 0% &nbsp; | &nbsp; +'+fmt(data.scale,2)+'%</div>'+
+   (list.length>pageSize?'<nav id="compliancePages" aria-label="Test pages"><button type="button" class="prev" disabled>‹ Previous</button><span aria-live="polite">1–'+pageSize+' of '+list.length+'</span><button type="button" class="next">Next ›</button></nav>':'')+'</div></article>';
  }
  function regressionSelect(id,current){return '<label class="chart-control">Prediction<select id="'+id+'">'+Object.entries(window.EmissionRegression.labels).map(([key,label])=>'<option value="'+key+'" '+(key===current?'selected':'')+'>'+label+'</option>').join('')+'</select></label>'}
  function environmentControls(id){return pollutantSelect(id+'Pollutant',state[id+'Pollutant']||'CO2')+'<label class="chart-control">Cycle<select id="'+id+'Phase"><option value="p1" '+(state[id+'Phase']==='p1'?'selected':'')+'>Urban</option><option value="p2" '+(state[id+'Phase']==='p2'?'selected':'')+'>Extra Urban</option>'+(id==='temperatureEnvironment'?'<option value="mean" '+(state[id+'Phase']==='mean'?'selected':'')+'>Mean</option>':'')+'</select></label>'+regressionSelect(id+'Forecast',state[id+'Forecast'])}
@@ -388,13 +410,13 @@
    write(single?titles.limits:'Results by vehicle',50,y,22,ink,true);
    y+=18;
    rect(50,y,1314,42,ink);
-   const columnLabels=single?['Test ID','Test Date','Result',...GAS]:['Commercial Name',...labels];
+   const columnLabels=single?['','','',...GAS.map(p=>p+' (g/km)')]:['Commercial Name',...labels];
    const columns=single?[65,394,535,714,900,1086,1272]:[65,600,820,1040,1260];
    columnLabels.forEach((v,i)=>write(v,columns[i],y+27,16,'white',true,300,i?'center':'left'));
    y+=44;
    if(single){
     rect(50,y,1314,30,'#deebe6');
-    write('Legal Limit (g/km)',326,y+20,16,ink,true,410,'center');
+    ['Test ID','Test Date','Result'].forEach((v,i)=>write(v,columns[i],y+20,16,ink,true,180,i?'center':'left'));
     matrix.headers.forEach((h,i)=>write(h,714+i*186,y+20,16,ink,true,170,'center'));
     y+=32;
    }
@@ -580,6 +602,7 @@
  }
  bindBackToTop();
  function bind(){
+  bindCompliancePages();
 
   const nav=$('dashboardPanel').querySelector('.chapter-nav');
   if(nav?.querySelectorAll){
