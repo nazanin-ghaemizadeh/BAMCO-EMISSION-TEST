@@ -68,3 +68,16 @@
  #dashboardPanel .dashboard-filter-actions{gap:5px}
  #dashboardPanel .dashboard-filter-actions .btn{font-size:13px;padding:0 2px}
 }
+
+/* Dashboard chapters */
+.chapter-nav{position:sticky;top:var(--nav-top,100px);z-index:3;display:flex;gap:6px;overflow-x:auto;background:#fff;border:1px solid #dce8e1;border-radius:13px;padding:7px;box-shadow:0 6px 16px #173f3b0d}
+.chapter-nav button{flex:1 0 auto;display:flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;min-height:40px;padding:8px 14px;border:0;border-radius:9px;background:transparent;color:#225c4b;font:inherit;font-weight:bold;cursor:pointer}
+.chapter-nav button:hover,.chapter-nav button:focus-visible{background:#e7f4ee;color:#16543d}
+.report-section>.dashboard-section-title{display:flex;align-items:center;gap:9px;line-height:1.35}
+.report-section>.dashboard-section-title svg{flex-shrink:0}
+.report-section .report-sub{font-size:16px;margin:20px 0 12px;color:#47675d}
+.report-section .dashboard-kpis{grid-template-columns:repeat(6,minmax(0,1fr))}
+.report-section .dashboard-kpi span{white-space:normal}
+.report-section .dashboard-unit-chart>strong{font-size:14px}
+@media(max-width:1150px){.report-section .dashboard-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:640px){.report-section .dashboard-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.chapter-nav button{padding:6px 9px;font-size:13px}}
