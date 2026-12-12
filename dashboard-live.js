@@ -8,6 +8,7 @@
  const CATEGORY_LIMITS={M1:{CO:1,THC:.1,NMHC:.068,NOx:.06},N1:{CO:2.27,THC:.16,NMHC:.108,NOx:.082}};
  const COLORS=['#206c56','#4f82a5','#d28743','#936db0','#c45d70','#329b94','#8c7b31','#60758a'];
  const FORECAST_COLOR='#d62828';
+ const POINT_RADIUS=4;
  const cycleSpecs=[['p1','Urban'],['p2','Extra Urban'],['combined','Combined']];
  const PHASE_COLORS={p1:'#24866a',p2:'#397fb5',combined:'#d27a2c'};
  const state={chapter:1,matrixPollutant:"CO",tradeX:'NMHC',tradeY:'NOx',yearBoxPollutant:'ALL',changePollutant:'NMHC',histogramPollutant:'NMHC',imrPollutant:'NOx',rows:[],vehicles:new Set(),pendingVehicles:new Set(),from:'',to:'',pendingFrom:'',pendingTo:'',phasePollutant:'CO',trendPollutant:'CO',mileagePollutant:'CO',temperaturePollutant:'CO',ecuPollutant:'ALL',forecast:'linear',mileageForecast:'linear',temperatureForecast:'linear',gradeForecast:'linear',massForecast:'linear',temperatureEnvironmentPhase:'p1',humidityEnvironmentPhase:'p1',pressureEnvironmentPhase:'p1',temperatureEnvironmentForecast:'linear',humidityEnvironmentForecast:'linear',pressureEnvironmentForecast:'linear',loaded:false,preview:false};
@@ -403,7 +404,7 @@
   const controls=key==='matrix'?matrixControls():key==='trade'?axisSelect('tradeX','X-axis pollutant',state.tradeX)+axisSelect('tradeY','Y-axis pollutant',state.tradeY):key==='yearBox'?boxSelect():distributionKeys.includes(key)?pollutantSelect(key+'Pollutant',state[key+'Pollutant']):'';
   return '<article class="dashboard-card wide"><div class="dashboard-card-head"><h3>'+titles[key]+'</h3>'+
    (controls?'<div class="dashboard-card-actions">'+controls+'</div>':'')+
-   '</div><div class="insight-frame"><canvas role="img" aria-label="'+titles[key]+'" id="insight-'+key+'"></canvas>'+(key==='matrix'?matrixLegend():'')+'</div></article>';
+   '</div>'+(key==='imr'?'<div class="imr-plots">'+[['I','Individuals (I)'],['MR','Moving Range (MR)']].map(([part,label])=>'<div class="imr-plot"><h4>'+label+'</h4><div class="insight-frame"><canvas role="img" aria-label="'+label+'" id="insight-imr'+part+'"></canvas></div></div>').join('')+'</div>':'<div class="insight-frame"><canvas role="img" aria-label="'+titles[key]+'" id="insight-'+key+'"></canvas>'+(key==='matrix'?matrixLegend():'')+'</div>')+'</article>';
  }
 
  function inspectHits(title,targets,trigger){
@@ -469,6 +470,7 @@
 
  function showInsight(key,data,stage=null){
   const id='insight-'+key+(stage||''),canvas=$(id),box=canvas.parentElement;
+  const chartTitle=key==='imr'&&stage?(stage==='I'?'Individuals (I)':'Moving Range (MR)'):titles[key]+(stage?' Stage '+stage:'');
   if(!data){
    box.innerHTML='<div class="insight-empty">'+({
     shares:'No tests have both a valid CO₂ result and recorded grade limits.',
@@ -482,9 +484,9 @@
   const details=distribution?distributionDetails(data):annual?annualDetails(data):data.kind==='shares'?data.rows.map(row=>row.name+' ('+row.total+' graded) '+data.grades.map((g,i)=>g+' '+percent(row.shares[i])).join(', ')):
    data.kind==='pareto'?data.bars.map(b=>b.name+' '+b.count+' of '+b.assessed+' above limit'+(b.cumulative==null?'':', cumulative '+percent(b.cumulative))):
    data.cells.flatMap((row,i)=>row.slice(i+1).map(({r,mark,n},j)=>data.labels[i]+' and '+data.labels[i+j+1]+(r==null?' unavailable':' r = '+r.toFixed(2)+', '+n+' observations, '+(mark==='✓'?'significant':'not significant'))));
-  canvas.setAttribute('aria-label',titles[key]+(stage?' Stage '+stage:'')+'. '+details.join('. '));
+  canvas.setAttribute('aria-label',chartTitle+'. '+details.join('. '));
   const minWidth=distribution?(key==='imr'?760:500):annual?Math.max(500,key==='yearBox'?130+data.years.length*104:140+data.years.length*65):key==='matrix'?132+data.labels.length*76:key==='shares'?800:Math.max(600,164+data.bars.length*100);
-  const height=distribution?(key==='imr'?650:440):annual?440+Math.max(0,Math.ceil((data.years.length+1)/4)-1)*24:key==='matrix'?64+data.labels.length*44:key==='shares'?148+data.rows.length*106:392;
+  const height=distribution?440:annual?440+Math.max(0,Math.ceil((data.years.length+1)/4)-1)*24:key==='matrix'?64+data.labels.length*44:key==='shares'?148+data.rows.length*106:392;
   const interactive=true,targets=[];
   let previous=0;
   function paint(){
@@ -496,10 +498,10 @@
    canvas.style.width=width+'px';canvas.style.height=height+'px';
    const ctx=canvas.getContext('2d');
    ctx.scale(canvas.width/width,canvas.height/height);
-   targets.length=0;paintInsight(ctx,data,width,height,false,interactive?targets:null);
+   targets.length=0;paintInsight(ctx,key==='imr'?{...data,part:stage}:data,width,height,false,interactive?targets:null);
   }
   paint();
-  if(interactive)charts.push({destroy:bindInsightHits(canvas,box,targets,titles[key])});
+  if(interactive)charts.push({destroy:bindInsightHits(canvas,box,targets,chartTitle)});
   if(window.ResizeObserver){
    const observer=new ResizeObserver(paint);
    observer.observe(box);charts.push({destroy:()=>observer.disconnect()});
@@ -508,10 +510,9 @@
  function paintInsight(ctx,data,width,height,print,targets=null){
   ctx.save();
   const ink='#163d3c',muted='#516c6a',light='#e1ebe7',teal='#16765f';
-  const interactive=data.kind==='trade'||data.kind==='yearBox'||distributionKeys.includes(data.kind);
   const unit=print?1.18:1;
   const text=(s,x,y,sz=14,color=ink,bold=false,align='center',max=width)=>{
-   ctx.font=(bold?'bold ':'')+(sz*unit)+'px '+(print&&!interactive?'Arial, sans-serif':'"Times New Roman", serif');
+   ctx.font=(sz*unit)+'px "Times New Roman", serif';
    ctx.textAlign=align;ctx.textBaseline='middle';ctx.fillStyle=color;
    ctx.fillText(String(s),x,y,max);
   };
@@ -599,7 +600,7 @@
      rows.forEach(r=>{
       if(r.v==null){prev=null;return}
       if(prev)line(X(prev.i),Y(prev.v),X(r.i),Y(r.v),green,1.6*unit);
-      dot(X(r.i),Y(r.v),outside?.(r.v)?red:green,(outside?.(r.v)?4.5:3.1)*unit);pointHit(X(r.i),Y(r.v),r.tests||[r.test],(r.tests?'Moving range':'Test '+r.i)+' · '+p+': '+val(r.v)+' '+measure);prev=r;
+      dot(X(r.i),Y(r.v),outside?.(r.v)?red:green,POINT_RADIUS);pointHit(X(r.i),Y(r.v),r.tests||[r.test],(r.tests?'Moving range':'Test '+r.i)+' · '+p+': '+val(r.v)+' '+measure);prev=r;
      });
     }
     if(d.kind==='change'){
@@ -614,16 +615,16 @@
      }
      ticks(bottom,true);
     }else{
-     const legendHeight=legend([['Center line',blue],['Control limits',orange,[2,3]],...(d.limit!=null?[['Legal limit (I)',red,[6,4]]]:[]),['Outside control',red,'dot']]);
-     const top=25*unit,firstBottom=height*.40,secondTop=height*.49,secondBottom=height-48*unit-legendHeight;
-     const Y=yAxis([...d.rows.filter(r=>r.v!=null).map(r=>r.v),d.upper,d.lower,d.limit??0],top,firstBottom,'I: '+p+' ('+measure+')');
-     const M=yAxis([...d.ranges.filter(r=>r.v!=null).map(r=>r.v),d.mrUpper,0],secondTop,secondBottom,'MR: |Change| ('+measure+')');
-     line(left,Y(d.center),right,Y(d.center),blue,2*unit);
-     [d.lower,d.upper].forEach(v=>dashed(left,Y(v),right,Y(v),orange,[2,3]));
-     if(d.limit!=null)dashed(left,Y(d.limit),right,Y(d.limit),red);
-     line(left,M(d.mr),right,M(d.mr),blue,2*unit);[0,d.mrUpper].forEach(v=>dashed(left,M(v),right,M(v),orange,[2,3]));
-     series(d.rows,Y,v=>v<d.lower||v>d.upper);series(d.ranges,M,v=>v>d.mrUpper);
-     ticks(firstBottom,false);ticks(secondBottom,true);
+     const mr=d.part==='MR',center=mr?d.mr:d.center,upper=mr?d.mrUpper:d.upper,lower=mr?0:d.lower;
+     const spec=mr?null:d.limit,observations=mr?d.ranges:d.rows;
+     const legendHeight=legend([['Center line',blue],['Control limits',orange,[2,3]],...(spec!=null?[['Legal limit',red,[6,4]]]:[]),['Outside control',red,'dot']]);
+     const top=25*unit,bottom=height-48*unit-legendHeight;
+     const Y=yAxis([...observations.filter(r=>r.v!=null).map(r=>r.v),upper,lower,spec??0],top,bottom,(mr?'MR: |Change|':'I: '+p)+' ('+measure+')');
+     line(left,Y(center),right,Y(center),blue,2*unit);
+     [lower,upper].forEach(v=>dashed(left,Y(v),right,Y(v),orange,[2,3]));
+     if(spec!=null)dashed(left,Y(spec),right,Y(spec),red);
+     series(observations,Y,v=>v<lower||v>upper);
+     ticks(bottom,true);
     }
    }
    ctx.restore();return;
@@ -661,7 +662,7 @@
     text(data.xp+' ('+UNIT[data.xp]+')',(left+right)/2,bottom+34*unit,13,ink,true);
     if(data.lx!=null)dashed(X(data.lx),top,X(data.lx),bottom);
     if(data.ly!=null)dashed(left,Y(data.ly),right,Y(data.ly));
-    data.points.forEach(p=>{ctx.globalAlpha=.85;dot(X(p.x),Y(p.y),color(years.indexOf(p.year)),4*unit);ctx.globalAlpha=1;pointHit(X(p.x),Y(p.y),[p.test],p.year+' · '+p.test.id)});
+    data.points.forEach(p=>{ctx.globalAlpha=.85;dot(X(p.x),Y(p.y),color(years.indexOf(p.year)),POINT_RADIUS);ctx.globalAlpha=1;pointHit(X(p.x),Y(p.y),[p.test],p.year+' · '+p.test.id)});
    }else{
     dashed(left,Y(100),right,Y(100));
     const group=(right-left)/data.pollutants.length,slot=group/(years.length+1),bw=Math.min(40*unit,slot*.68);
@@ -676,7 +677,7 @@
      ctx.strokeStyle=c;ctx.lineWidth=1.3*unit;ctx.strokeRect(x-bw/2,upper,bw,Math.max(1,lower-upper));
      line(x-bw/2,Y(b.med),x+bw/2,Y(b.med),c,2*unit);
      rectHit(x-bw/2-5*unit,Y(b.high)-6*unit,bw+10*unit,Math.max(12*unit,Y(b.low)-Y(b.high)+12*unit),b.records.map(r=>r.test),b.p+' · '+b.year+' · '+b.n+' tests · Median '+percent(b.med));
-     b.outliers.forEach(r=>{dot(x,Y(r.v),c,3.4*unit);pointHit(x,Y(r.v),[r.test],b.p+' · '+b.year+' · '+percent(r.v))});
+     b.outliers.forEach(r=>{dot(x,Y(r.v),c,POINT_RADIUS);pointHit(x,Y(r.v),[r.test],b.p+' · '+b.year+' · '+percent(r.v))});
     });
    }
    ctx.restore();return;
@@ -752,7 +753,7 @@
    });
    points.forEach(([x,y],i)=>{if(i)line(points[i-1][0],points[i-1][1],x,y,ink,2.4)});
    points.forEach(([x,y,label,barTop],i)=>{
-    dot(x,y,'white',7);dot(x,y,ink,4.7);pointHit(x,y,bars.slice(0,i+1).flatMap(b=>b.members),'Cumulative exceedances · '+label);
+    dot(x,y,ink,POINT_RADIUS);pointHit(x,y,bars.slice(0,i+1).flatMap(b=>b.members),'Cumulative exceedances · '+label);
     // Keep an unboxed label clear of both the rising line and the bar's edge.
     const rise=points[i+1]?y-points[i+1][1]:0;
     let labelY=y-Math.max(20*unit,11*unit+rise*22*unit/step);
@@ -1243,6 +1244,15 @@
        ctx.save();ctx.translate(50,175);
        if(visual.kind==='histogram'){
         paintInsight(ctx,visual,1314,674,true);const note=normalityNote(visual);ctx.fillStyle='#f2f7f6';ctx.fillRect(0,686,1314,52);paintNoteIcon(ctx,note.kind,25,712,26);ctx.font='bold 17px "Times New Roman"';ctx.textAlign='left';ctx.textBaseline='middle';ctx.fillStyle='#234843';ctx.fillText(note.text,48,712,1248);
+       }else if(visual.kind==='imr'){
+        // Identical panel renderer for screen and PDF; keep both on one report page.
+        const panelHeight=350,gap=20;
+        for(const [i,part] of ['I','MR'].entries()){
+         ctx.save();ctx.translate(0,i*(panelHeight+gap));
+         ctx.font='16px "Times New Roman"';ctx.fillStyle='#234843';ctx.textAlign='left';ctx.textBaseline='top';
+         ctx.fillText(part==='I'?'Individuals (I)':'Moving Range (MR)',0,0);
+         ctx.translate(0,16);paintInsight(ctx,{...visual,part},1314,panelHeight-16,true);ctx.restore();
+        }
        }else paintInsight(ctx,visual,1314,742,true);
        ctx.restore();
        await finish();
@@ -1563,8 +1573,8 @@
   if(!window.Chart)return emptyCanvas(id,'Chart library failed to load; please refresh.');
   const scales=extra.scales||{x:{grid:{display:false}},y:{beginAtZero:extra.beginAtZero!==false,title:{display:true,text:unit},grid:{color:'#e7eeea'}}};
   if(type!=='scatter'&&!extra.showTicks){scales.x??={};scales.x.ticks={...scales.x.ticks,display:false}}
-  const font={family:'Times New Roman',size:12};for(const axis of Object.values(scales)){if(!axis||typeof axis!=='object')continue;axis.ticks={...axis.ticks,font:{...font,...axis.ticks?.font}};axis.title={...(axis.title||{}),font}}
-  const config={type,data:{labels,datasets:datasets.map((d,i)=>({borderWidth:2,tension:.22,pointRadius:type==='scatter'?4:3,backgroundColor:d.backgroundColor||COLORS[i%COLORS.length],borderColor:d.borderColor||COLORS[i%COLORS.length],...d}))},options:{responsive:true,maintainAspectRatio:false,animation:false,devicePixelRatio:Math.min(window.devicePixelRatio||1,1.5),events:extra.showTicks?['mousemove','mouseout','click','touchstart']:['click'],interaction:extra.showTicks?{mode:'index',axis:'x',intersect:false}:{mode:'nearest',intersect:true},plugins:{legend:{onClick:()=>{},display:extra.showLegend!==false,position:'bottom',labels:{usePointStyle:true,boxWidth:8,font}},tooltip:{filter:item=>!item.dataset.regression,backgroundColor:'#173b38',padding:11,cornerRadius:8,titleFont:font,bodyFont:font,callbacks:{
+  const font={family:'Times New Roman',size:12,weight:'normal'};for(const axis of Object.values(scales)){if(!axis||typeof axis!=='object')continue;axis.ticks={...axis.ticks,font:{...font,...axis.ticks?.font,weight:'normal'}};axis.title={...(axis.title||{}),font}}
+  const config={type,data:{labels,datasets:datasets.map((d,i)=>({borderWidth:2,tension:.22,backgroundColor:d.backgroundColor||COLORS[i%COLORS.length],borderColor:d.borderColor||COLORS[i%COLORS.length],...d,pointRadius:d.regression?0:Array.isArray(d.pointRadius)?d.pointRadius.map(v=>v===0?0:POINT_RADIUS):d.pointRadius===0?0:POINT_RADIUS,pointHoverRadius:d.regression?0:POINT_RADIUS,pointHitRadius:d.regression?0:6,pointStyle:'circle'}))},options:{responsive:true,maintainAspectRatio:false,animation:false,devicePixelRatio:Math.min(window.devicePixelRatio||1,1.5),events:extra.showTicks?['mousemove','mouseout','click','touchstart']:['click'],interaction:extra.showTicks?{mode:'index',axis:'x',intersect:false}:{mode:'nearest',intersect:true},plugins:{legend:{onClick:()=>{},display:extra.showLegend!==false,position:'bottom',labels:{usePointStyle:true,boxWidth:8,font}},tooltip:{enabled:false,filter:item=>!item.dataset.regression,backgroundColor:'#173b38',padding:11,cornerRadius:8,titleFont:font,bodyFont:font,callbacks:{
    title(items){const item=items[0];if(extra.cycleTooltip){const m=item?.dataset.meta?.[item.dataIndex];return [m?.id||item?.label,m?.date].filter(Boolean)}return item?.dataset.meta?.[item.dataIndex]?.id||item?.label||''},
    label(c){
     if(extra.cycleTooltip)return fmt(c.parsed.y,5);
@@ -1577,7 +1587,7 @@
     if(meta?.limit!=null)lines.push('Limit: '+fmt(meta.limit,4)+' '+UNIT[meta.pollutant]);
     return lines;
    }
-  }}},scales,...extra.options},plugins:[...(extra.plugins||[]),forecastHalos()]};
+  }}},scales,...extra.options},plugins:[...(extra.plugins||[])]};
   if(frame){frame.config=config;return}
   config.options.events=[...new Set([...config.options.events,'mousemove','mouseout','click'])];
   config.options.onHover=(event,elements,chart)=>{chart.canvas.style.cursor=elements.some(e=>{const d=chart.data.datasets[e.datasetIndex];return !d.regression&&!!d.meta?.[e.index]})?'pointer':''};
@@ -1703,7 +1713,7 @@
    ctx.beginPath();anchors.forEach((a,j)=>j?ctx.lineTo(a.pixel,upper(a)):ctx.moveTo(a.pixel,upper(a)));[...anchors].reverse().forEach(a=>ctx.lineTo(a.pixel,lower(a)));ctx.closePath();ctx.globalAlpha=.10;ctx.fillStyle=color;ctx.fill();
    if(i<8){ctx.globalAlpha=.45;ctx.strokeStyle=color;ctx.lineWidth=1;ctx.beginPath();anchors.forEach((a,j)=>j?ctx.lineTo(a.pixel,upper(a)):ctx.moveTo(a.pixel,upper(a)));ctx.stroke();}
    const last=anchors.at(-1),top=Math.max(area.top,upper(last)),bottom=Math.min(area.bottom,lower(last));
-   if(bottom-top>18){ctx.globalAlpha=1;ctx.fillStyle=color;ctx.textAlign='right';ctx.font='bold 12px "Times New Roman"';ctx.fillText(i===8?'Above G+':window.EmissionGrades.grades[i],area.right-8,(top+bottom)/2+4);}
+   if(bottom-top>18){ctx.globalAlpha=1;ctx.fillStyle=color;ctx.textAlign='right';ctx.font='12px "Times New Roman"';ctx.fillText(i===8?'Above G+':window.EmissionGrades.grades[i],area.right-8,(top+bottom)/2+4);}
   }
   ctx.restore();
  }}}
@@ -1788,7 +1798,8 @@
   const histogram=histogramData(list,state.histogramPollutant);
   showInsight('histogram',histogram);
   if(histogram)fitNote('insight-histogram',[normalityNote(histogram)]);
-  showInsight('imr',imrData(list,state.imrPollutant));
+  const control=imrData(list,state.imrPollutant);
+  showInsight('imr',control,'I');showInsight('imr',control,'MR');
   scatterByVehicle('mileageRelation',dateSorted,state.mileagePollutant,r=>r.mileage,'Mileage (km)',state.mileageForecast);
   if(state.vehicles.size===1){environmentChart('temperatureEnvironment',dateSorted,'temp1','temp2','°C');environmentChart('humidityEnvironment',dateSorted,'humidity1','humidity2','g/kg dry air');environmentChart('pressureEnvironment',dateSorted,'pressure1','pressure2','mbar');}
  }
