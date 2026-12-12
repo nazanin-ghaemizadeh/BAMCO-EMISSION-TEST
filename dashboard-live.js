@@ -24,21 +24,21 @@
  function co2Mass(r){return r.co2!=null&&r.mass>0?r.co2/r.mass:null}
  function normalize(r){
   const t1=n(cell(r,'C57')),t2=n(cell(r,'C58')),h1=n(cell(r,'C59')),h2=n(cell(r,'C60')),p1=n(cell(r,'C61')),p2=n(cell(r,'C62'));
-  return {...r,typeKey:String(cell(r,'vehicleType')||r.vehicleType||'').trim().replace(/\s+/g,' ').toUpperCase(),id:String(value(r,'id','C5')||'—'),date:String(value(r,'date','C6')),model:String(value(r,'model','C15')||'Unknown vehicle'),ecu:String(value(r,'ecu','calibration','C41')||'Unknown'),mileage:n(value(r,'mileage','C19')),co2:phaseValue(r,'CO2','combined')??n(r.co2Weighted),mass:window.EmissionGrades.mass(r),category:category(r),temp1:t1,temp2:t2,temperature:meanPair(t1,t2),humidity1:h1,humidity2:h2,humidity:meanPair(h1,h2),pressure1:p1,pressure2:p2,pressure:meanPair(p1,p2),driverViolation:n(cell(r,'C114')),driverErrors:n(cell(r,'C115')),driverErrorsWithin:n(cell(r,'C116'))};
+  return {...r,id:String(value(r,'id','C5')||'—'),date:String(value(r,'date','C6')),model:String(value(r,'model','C15')||'Unknown vehicle'),ecu:String(value(r,'ecu','calibration','C41')||'Unknown'),mileage:n(value(r,'mileage','C19')),co2:phaseValue(r,'CO2','combined')??n(r.co2Weighted),mass:window.EmissionGrades.mass(r),category:category(r),temp1:t1,temp2:t2,temperature:meanPair(t1,t2),humidity1:h1,humidity2:h2,humidity:meanPair(h1,h2),pressure1:p1,pressure2:p2,pressure:meanPair(p1,p2),driverViolation:n(cell(r,'C114')),driverErrors:n(cell(r,'C115')),driverErrorsWithin:n(cell(r,'C116'))};
  }
  function filtered(){return state.rows.filter(r=>state.vehicles.has(r.model)&&(!state.from||r.date>=state.from)&&(!state.to||r.date<=state.to))}
  function models(){return [...new Set(state.rows.map(r=>r.model).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'en'))}
  function clearCharts(){while(charts.length)charts.pop().destroy()}
  function pollutantSelect(id,current,all=false){return '<label class="chart-control">Pollutant<select id="'+id+'">'+(all?'<option value="ALL" '+(current==='ALL'?'selected':'')+'>All regulated gases</option>':'')+ALL.map(p=>'<option value="'+p+'" '+(p===current?'selected':'')+'>'+p+'</option>').join('')+'</select></label>'}
  function card(no,title,subtitle,id,controls='',wide=false){return '<article class="dashboard-card '+(wide?'wide':'')+'"><div class="dashboard-card-head"><div><h3>'+esc(title)+'</h3>'+(subtitle?'<p>'+esc(subtitle)+'</p>':'')+'</div><div class="dashboard-card-actions">'+controls+'</div></div><div class="chart-box"><canvas id="'+id+'"></canvas></div></article>'}
- function typeOf(v){return state.rows.find(r=>r.model===v)?.typeKey}
+ function categoryOf(v){return state.rows.find(r=>r.model===v)?.category}
  function compatible(v,set){
   const first=set.values().next().value;
-  return !first||first===v||!!typeOf(first)&&typeOf(first)===typeOf(v);
+  return !first||first===v||!!categoryOf(first)&&categoryOf(first)===categoryOf(v);
  }
  function selectionLabel(){return [...state.pendingVehicles].join(', ')||'Select a vehicle'}
  function vehiclePicker(){
-  return '<div class="dashboard-vehicle-control"><span id="dashboardVehicleLabel" class="dashboard-vehicle-label">Commercial Name · Same Type only</span><details class="dashboard-multi-select"><summary><strong id="dashboardVehicleValue">'+esc(selectionLabel())+'</strong></summary><div class="vehicle-options">'+models().map(v=>'<label><input type="checkbox" data-vehicle="'+esc(v)+'" '+(state.pendingVehicles.has(v)?'checked':'')+'>'+esc(v)+' · '+esc(typeOf(v)||'No type')+'</label>').join('')+'</div></details></div>';
+  return '<div class="dashboard-vehicle-control"><span id="dashboardVehicleLabel" class="dashboard-vehicle-label">Commercial Name · Same class only (M1 / N1)</span><details class="dashboard-multi-select"><summary><strong id="dashboardVehicleValue">'+esc(selectionLabel())+'</strong></summary><div class="vehicle-options">'+models().map(v=>'<label><input type="checkbox" data-vehicle="'+esc(v)+'" '+(state.pendingVehicles.has(v)?'checked':'')+'>'+esc(v)+' · '+esc(categoryOf(v)||'Unknown class')+'</label>').join('')+'</div></details></div>';
  }
  function distanceCell(record,p){
   const result=phaseValue(record,p),limit=limitValue(record,p),unit=UNIT[p];
@@ -56,7 +56,7 @@
 
  function sectionsHTML(list){
   const single=state.vehicles.size===1;
-  if(!single)return '<section class="dashboard-section"><h2 class="dashboard-section-title">Comparison · '+esc(typeOf([...state.vehicles][0]))+'</h2>'+
+  if(!single)return '<section class="dashboard-section"><h2 class="dashboard-section-title">Comparison · '+esc(categoryOf([...state.vehicles][0]))+'</h2>'+
    card(3,'Combined CO₂ / Mass in Running Order','','co2Mass',regressionSelect('massForecastMethod',state.massForecast),true)+'</section>'+gradeCharts(list)+'<section class="dashboard-section">'+
    card(5,'Time Trend and Next-Test Forecast','Combined only','timeTrend',pollutantSelect('trendPollutant',state.trendPollutant)+regressionSelect('forecastMethod',state.forecast),true)+'</section>';
   return '<section class="dashboard-section"><h2 class="dashboard-section-title">Emission Results and Legal Limits</h2><div class="dashboard-grid">'+
@@ -148,15 +148,11 @@
   box.after(note);
  }
  function fitLabel(vehicle,fit){
-  const test=p=>Number.isFinite(p)?(p<.001?'p < 0.001':'p = '+Number(p.toPrecision(4)))+(p<.05?' · Significant':' · Not significant'):'Test unavailable';
-  const stats=['n = '+fit.n,Number.isFinite(fit.r)?'Pearson r = '+fit.r.toFixed(3):'Pearson r undefined (insufficient or constant data)',
-   'Two-sided t test (α = 0.05) · '+test(fit.p)];
-  if(fit.error)stats.push(fit.error);
-  else if(Number.isFinite(fit.r)){
-   stats.push('R² = '+fmt(fit.r2,4));
-   if(fit.method==='nonlinear')stats.push('Overall quadratic F test · '+test(fit.modelP));
-  }
-  return vehicle+' · '+stats.join(' · ');
+  const prefix=state.vehicles.size>1?vehicle+' · ':'';
+  if(!Number.isFinite(fit.r))return prefix+'Pearson correlation cannot be calculated from these data.';
+  const verdict=!Number.isFinite(fit.p)?'There are too few tests to assess significance':
+   fit.p<0.05?'The linear correlation is statistically significant':'The linear correlation is not statistically significant';
+  return prefix+verdict+' (Pearson r = '+fit.r.toFixed(3)+').';
  }
  function forecastColor(vehicle){return state.vehicles.size>1?COLORS[[...state.vehicles].indexOf(vehicle)%COLORS.length]:FORECAST_COLOR}
  function fitDataset(label,points,fit,vehicle){return {label,data:points,borderColor:forecastColor(vehicle),backgroundColor:forecastColor(vehicle),borderWidth:1,showLine:true,borderDash:state.vehicles.size>1?[5,4]:[],tension:0,pointRadius:0,pointHitRadius:0,regression:true}}
@@ -177,7 +173,7 @@
    const records=chronological(list.filter(r=>r.model===vehicle)),color=COLORS[i%COLORS.length],points=records.map((r,j)=>({x:j+1,y:phaseValue(r,p)})),fit=window.EmissionRegression.analyze(points,state.forecast);
    datasets.push({label:vehicle,data:points,backgroundColor:color,borderColor:color,showLine:true,tension:0,meta:records.map(r=>meta(r,p))});notes.push(fitLabel(vehicle,fit));
    if(!fit.error){const next=records.length+1,prediction=fit.predict(next),curveEnd=Number.isFinite(prediction)&&prediction>=0?next:fit.max,curve=Array.from({length:81},(_,j)=>{const x=fit.min+(curveEnd-fit.min)*j/80;return {x,y:fit.predict(x)}});datasets.push(fitDataset(vehicle+' · '+window.EmissionRegression.labels[state.forecast],curve,fit,vehicle));
-    if(Number.isFinite(prediction)&&prediction>=0){datasets.push({label:vehicle+' · Next test forecast',data:[{x:next,y:prediction,forecastPoint:true}],showLine:false,tension:0,borderDash:[],borderWidth:1,pointStyle:'circle',pointRadius:5,borderColor:forecastColor(vehicle),backgroundColor:forecastColor(vehicle),meta:[{id:'Next test forecast',vehicle,details:[window.EmissionRegression.labels[state.forecast],'Estimate based on recorded tests']} ]});}else notes.push(vehicle+': forecast outside the physical range; not displayed.');
+    if(Number.isFinite(prediction)&&prediction>=0){datasets.push({label:vehicle+' · Next test forecast',data:[{x:next,y:prediction,forecastPoint:true}],showLine:false,tension:0,borderDash:[],borderWidth:1,pointStyle:'circle',pointRadius:5,borderColor:forecastColor(vehicle),backgroundColor:forecastColor(vehicle),meta:[{id:'Next test forecast',vehicle,details:[window.EmissionRegression.labels[state.forecast],'Estimate based on recorded tests']} ]});}
    }
   });
   make('timeTrend','scatter',[],datasets,UNIT[p],{scales:{x:{type:'linear',title:{display:true,text:'Test sequence within each vehicle'},ticks:{precision:0}},y:{beginAtZero:true,title:{display:true,text:p+' ('+UNIT[p]+')'}}}});fitNote('timeTrend',notes);
@@ -200,11 +196,10 @@
  function compareGrades(list){
   const grades=[...EmissionGrades.grades,'Above G+'];
   for(const stage of [1,2]){
-   const id='gradeChart0Stage'+stage,notes=['Forecast uses Combined CO₂ vs test sequence and the latest available stage limits.'],datasets=[];
+   const id='gradeChart0Stage'+stage,notes=[],datasets=[];
    [...state.vehicles].forEach((vehicle,i)=>{
     const rows=chronological(list.filter(r=>r.model===vehicle)),color=COLORS[i%COLORS.length];
     const fit=EmissionRegression.analyze(rows.map((r,j)=>({x:j+1,y:EmissionGrades.combined(r)})),state.gradeForecast);
-    notes.push(fitLabel(vehicle,fit));
     const data=[],info=[];
     let latest;
     rows.forEach((r,j)=>{
@@ -214,7 +209,8 @@
      data.push({x:j+1,y:grades.indexOf(result.grade)});
      info.push({...meta(r),details:[result.grade+' · '+result.co2+' g/km']});
     });
-    if(!latest){notes.push(vehicle+' · No valid grades');return}
+    if(!latest){notes.push(vehicle+' · No valid grades.');return}
+    notes.push(fitLabel(vehicle,fit));
     datasets.push({label:vehicle,data,meta:info,borderColor:color,backgroundColor:color,showLine:true,tension:0});
     const x=rows.length+1,y=fit.predict?.(x);
     if(Number.isFinite(y)&&y>=0){
@@ -277,9 +273,9 @@
   refreshPromise=(async()=>{try{const records=await window.BamcoCentral.all('emission_tests'),signature=JSON.stringify(records.map(x=>[x.id,x.revision]));lastFetch=Date.now();if(signature!==lastSignature||!state.loaded||state.preview){state.rows=records.map(x=>normalize(x.data||x));const types=new Map();
   for(const r of state.rows){
    if(!types.has(r.model))types.set(r.model,new Set());
-   types.get(r.model).add(r.typeKey);
+   types.get(r.model).add(r.category);
   }
-  for(const r of state.rows)if(types.get(r.model).size>1)r.model+=' ('+(r.typeKey||'No type')+')';
+  for(const r of state.rows)if(types.get(r.model).size>1)r.model+=' ('+(r.category||'Unknown class')+')';
   for(const selection of [state.vehicles,state.pendingVehicles]){
    for(const v of selection)if(!models().includes(v))selection.delete(v);
    for(const v of selection)if(!compatible(v,selection))selection.delete(v);
