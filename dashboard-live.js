@@ -11,7 +11,7 @@
  const POINT_RADIUS=4;
  const cycleSpecs=[['p1','Urban'],['p2','Extra Urban'],['combined','Combined']];
  const PHASE_COLORS={p1:'#24866a',p2:'#397fb5',combined:'#d27a2c'};
- const state={chapter:1,matrixPollutant:"CO",tradeX:'NMHC',tradeY:'NOx',yearBoxPollutant:'ALL',changePollutant:'NMHC',histogramPollutant:'NMHC',imrPollutant:'NOx',rows:[],vehicles:new Set(),pendingVehicles:new Set(),from:'',to:'',pendingFrom:'',pendingTo:'',phasePollutant:'CO',trendPollutant:'CO',mileagePollutant:'CO',temperaturePollutant:'CO',ecuPollutant:'ALL',forecast:'linear',mileageForecast:'linear',temperatureForecast:'linear',gradeForecast:'linear',massForecast:'linear',temperatureEnvironmentPhase:'p1',humidityEnvironmentPhase:'p1',pressureEnvironmentPhase:'p1',temperatureEnvironmentForecast:'linear',humidityEnvironmentForecast:'linear',pressureEnvironmentForecast:'linear',loaded:false,preview:false};
+ const state={chapter:1,matrixPollutant:"CO",tradeX:'CO',tradeY:'NOx',yearBoxPollutant:'ALL',changePollutant:'CO',histogramPollutant:'CO',imrPollutant:'CO',rows:[],vehicles:new Set(),pendingVehicles:new Set(),from:'',to:'',pendingFrom:'',pendingTo:'',phasePollutant:'CO',trendPollutant:'CO',mileagePollutant:'CO',temperaturePollutant:'CO',ecuPollutant:'ALL',forecast:'linear',mileageForecast:'linear',temperatureForecast:'linear',gradeForecast:'linear',massForecast:'linear',temperatureEnvironmentPhase:'p1',humidityEnvironmentPhase:'p1',pressureEnvironmentPhase:'p1',temperatureEnvironmentForecast:'linear',humidityEnvironmentForecast:'linear',pressureEnvironmentForecast:'linear',loaded:false,preview:false};
  const charts=[];
  const $=id=>document.getElementById(id);
  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -404,7 +404,7 @@
   const controls=key==='matrix'?matrixControls():key==='trade'?axisSelect('tradeX','X-axis pollutant',state.tradeX)+axisSelect('tradeY','Y-axis pollutant',state.tradeY):key==='yearBox'?boxSelect():distributionKeys.includes(key)?pollutantSelect(key+'Pollutant',state[key+'Pollutant']):'';
   return '<article class="dashboard-card wide"><div class="dashboard-card-head"><h3>'+titles[key]+'</h3>'+
    (controls?'<div class="dashboard-card-actions">'+controls+'</div>':'')+
-   '</div>'+(key==='imr'?'<div class="imr-plots">'+[['I','Individuals (I)'],['MR','Moving Range (MR)']].map(([part,label])=>'<div class="imr-plot"><h4>'+label+'</h4><div class="insight-frame"><canvas role="img" aria-label="'+label+'" id="insight-imr'+part+'"></canvas></div></div>').join('')+'</div>':'<div class="insight-frame"><canvas role="img" aria-label="'+titles[key]+'" id="insight-'+key+'"></canvas>'+(key==='matrix'?matrixLegend():'')+'</div>')+'</article>';
+   '</div>'+(key==='imr'?'<div class="imr-plots">'+[['I','Individuals (I)'],['MR','Moving Range (MR)']].map(([part,label])=>'<div class="imr-plot"><div class="insight-frame"><canvas role="img" aria-label="'+label+'" id="insight-imr'+part+'"></canvas></div></div>').join('')+'</div>':'<div class="insight-frame"><canvas role="img" aria-label="'+titles[key]+'" id="insight-'+key+'"></canvas>'+(key==='matrix'?matrixLegend():'')+'</div>')+'</article>';
  }
 
  function inspectHits(title,targets,trigger){
@@ -1249,9 +1249,7 @@
         const panelHeight=350,gap=20;
         for(const [i,part] of ['I','MR'].entries()){
          ctx.save();ctx.translate(0,i*(panelHeight+gap));
-         ctx.font='16px "Times New Roman"';ctx.fillStyle='#234843';ctx.textAlign='left';ctx.textBaseline='top';
-         ctx.fillText(part==='I'?'Individuals (I)':'Moving Range (MR)',0,0);
-         ctx.translate(0,16);paintInsight(ctx,{...visual,part},1314,panelHeight-16,true);ctx.restore();
+         paintInsight(ctx,{...visual,part},1314,panelHeight,true);ctx.restore();
         }
        }else paintInsight(ctx,visual,1314,742,true);
        ctx.restore();
@@ -1467,7 +1465,7 @@
   });
   sync();
   $('dfFrom').oninput=e=>{state.pendingFrom=e.target.value.trim()};$('dfTo').oninput=e=>{state.pendingTo=e.target.value.trim()};
-  $('resetDashboardFilters').onclick=()=>{state.chapter=1;state.vehicles.clear();state.pendingVehicles.clear();state.from='';state.to='';state.pendingFrom='';state.pendingTo='';render()};
+  $('resetDashboardFilters').onclick=()=>{state.chapter=1;state.vehicles.clear();state.pendingVehicles.clear();state.from='';state.to='';state.pendingFrom='';state.pendingTo='';Object.assign(state,{tradeX:'CO',tradeY:'NOx',changePollutant:'CO',histogramPollutant:'CO',imrPollutant:'CO'});render()};
   const controls={tradeX:'tradeX',tradeY:'tradeY',yearBoxPollutant:'yearBoxPollutant',changePollutant:'changePollutant',histogramPollutant:'histogramPollutant',imrPollutant:'imrPollutant',matrixPollutant:'matrixPollutant',phasePollutant:'phasePollutant',trendPollutant:'trendPollutant',mileagePollutant:'mileagePollutant',temperaturePollutant:'temperaturePollutant',ecuPollutant:'ecuPollutant',forecastMethod:'forecast',mileageForecastMethod:'mileageForecast',temperatureForecastMethod:'temperatureForecast',gradeForecastMethod:'gradeForecast',massForecastMethod:'massForecast',...Object.fromEntries(['temperatureEnvironment','humidityEnvironment','pressureEnvironment'].flatMap(id=>[[id+'Pollutant',id+'Pollutant'],[id+'Phase',id+'Phase'],[id+'Forecast',id+'Forecast']]))};
   for(const [id,key] of Object.entries(controls)){if($(id))$(id).onchange=e=>{const top=window.scrollY;state[key]=e.target.value;render();requestAnimationFrame(()=>{$(id)?.focus({preventScroll:true});window.scrollTo(0,top)})}}
  }
