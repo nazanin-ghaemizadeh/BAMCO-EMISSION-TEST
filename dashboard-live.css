@@ -75,7 +75,6 @@
 .chapter-nav button:hover,.chapter-nav button:focus-visible{background:#e7f4ee;color:#16543d}
 .report-section>.dashboard-section-title{display:flex;align-items:center;gap:9px;line-height:1.35}
 .report-section>.dashboard-section-title svg{flex-shrink:0}
-.report-section .report-sub{font-size:16px;margin:20px 0 12px;color:#47675d}
 .report-section .dashboard-kpis{grid-template-columns:repeat(5,minmax(0,1fr))}
 .report-section .dashboard-kpi span{white-space:normal}
 .report-section .dashboard-unit-chart>strong{font-size:14px}
@@ -131,7 +130,7 @@
 .report-section .dashboard-card + .dashboard-card::before,
 .report-section .dashboard-unit-chart + .dashboard-unit-chart::before,
 .report-section > .dashboard-card + .dashboard-section::before,
-.report-section > .dashboard-card + .report-sub::before {
+.report-section > .dashboard-card + .environment-charts-grid::before {
  content:"";
  display:block;
  height:1px;
