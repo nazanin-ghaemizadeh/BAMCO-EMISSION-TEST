@@ -41,12 +41,34 @@
  function vehiclePicker(){
   return '<div class="dashboard-vehicle-control"><span id="dashboardVehicleLabel" class="dashboard-vehicle-label">Commercial Name</span><details class="dashboard-multi-select"><summary><strong id="dashboardVehicleValue">'+esc(selectionLabel())+'</strong></summary><div class="vehicle-options">'+models().map(v=>'<label><input type="checkbox" data-vehicle="'+esc(v)+'" '+(state.pendingVehicles.has(v)?'checked':'')+'>'+esc(v)+' · '+esc(categoryOf(v)||'Unknown class')+'</label>').join('')+'</div></details></div>';
  }
- function distanceCell(record,p){
-  const result=phaseValue(record,p),limit=limitValue(record,p),unit=UNIT[p];
-  if(result==null)return '<td class="unknown">No result</td>';
-  if(limit==null||limit<=0)return '<td class="unknown"><strong>'+fmt(result,4)+' '+unit+'</strong><small>No limit available</small></td>';
-  const margin=limit-result,ratio=100*margin/limit,cls=margin<0?'over':ratio<=20?'near':'ok';
-  return '<td class="'+cls+'" title="Result: '+fmt(result,4)+' '+unit+' | Limit: '+fmt(limit,4)+' '+unit+'"><strong>'+(margin>=0?'+':'')+fmt(margin,4)+' '+unit+'</strong><small>'+(ratio>=0?'+':'')+fmt(ratio,1)+'%</small></td>';
+ const gasNumber=v=>v.toLocaleString('en-US',{minimumFractionDigits:3,maximumFractionDigits:7});
+ function complianceData(list){
+  const rows=list.map(r=>GAS.map(p=>{
+   const value=phaseValue(r,p),raw=limitValue(r,p),limit=raw>0?raw:null;
+   const actual=value==null?'No result':gasNumber(value);
+   if(value==null||!limit)return {actual,limit,cls:'unknown',label:value==null?'':'No limit available'};
+   const pct=(value-limit)*100/limit;
+   const cls=pct>0?'over':pct>=-20-1e-10?'near':'ok';
+   const magnitude=Math.abs(pct);
+   const label=pct===0?'At limit · 0%':(pct>0?'↑ ':'↓ ')+(magnitude<.05?'<0.1':fmt(magnitude,1))+'%';
+   const tip=p+' | Actual: '+actual+' g/km | Limit: '+gasNumber(limit)+' g/km | Difference: '+(pct>0?'+':'')+gasNumber(value-limit)+' g/km';
+   return {actual,limit,cls,label,pct,tip};
+  }));
+  const headers=GAS.map((_,i)=>{
+   const limits=new Set(rows.map(row=>row[i].limit));
+   return limits.size>1?'Per test':rows[0]?.[i].limit?gasNumber(rows[0][i].limit):'—';
+  });
+  const scale=rows.reduce((m,row)=>Math.max(m,...row.map(c=>Math.abs(c.pct||0))),100);
+  rows.forEach(row=>row.forEach((c,i)=>{
+   c.local=headers[i]==='Per test'?'Limit '+(c.limit?gasNumber(c.limit):'—'):'';
+   c.width=50*Math.abs(c.pct||0)/scale;
+  }));
+  return {rows,headers};
+ }
+ function distanceCell(c){
+  const bar=c.pct==null?'':'<span class="delta-track" aria-hidden="true"><i style="'+(c.pct>0?'left':'right')+':50%;width:'+c.width+'%"></i></span>';
+  return '<td class="'+c.cls+'" title="'+esc(c.tip||c.actual)+'"><strong>'+c.actual+'</strong>'+
+   (c.local?'<small>'+c.local+'</small>':'')+(c.label?'<small>'+esc(c.label)+'</small>':'')+bar+'</td>';
  }
  const resultIcons={
   Pass:'<svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17" fill="#e5f4ec" stroke="#18804e" stroke-width="2"/><circle cx="14" cy="16" r="1.8" fill="#18804e"/><circle cx="26" cy="16" r="1.8" fill="#18804e"/><path d="M11.5 23 Q20 34 28.5 23" fill="none" stroke="#18804e" stroke-width="2.3" stroke-linecap="round"/></svg>',
@@ -58,19 +80,21 @@
   return '<span role="img" aria-label="'+key+'" title="'+key+'" style="display:inline-block;width:28px;height:28px;vertical-align:middle;line-height:0">'+resultIcons[key].replace('<svg ','<svg width="28" height="28" ')+'</span>';
  }
  function heatmapHTML(list){
-  const rows=list.map(r=>{
+  const data=complianceData(list);
+  const rows=list.map((r,index)=>{
    const verdict=window.EmissionRegisterMath?.result(r);
    const key=verdict==='Pass'||verdict==='Fail'?verdict:'Unknown';
    return '<tr><th scope="row" style="text-align:left;padding-right:20px;color:#000">'+esc(r.id)+'</th>'+
     '<td style="white-space:nowrap;min-width:0;text-align:left;padding:9px 23px 9px 4px">'+esc(r.date||'—')+'</td>'+
     '<td style="min-width:58px;text-align:center;padding:4px 65px 4px 12px">'+resultIcon(key)+'</td>'+
-    GAS.map(p=>distanceCell(r,p)).join('')+'</tr>';
+    data.rows[index].map(distanceCell).join('')+'</tr>';
   }).join('');
   return '<article class="dashboard-card wide"><div class="dashboard-card-head"><h3>'+esc(titles.limits)+'</h3></div><div class="dashboard-heatmap"><table><thead><tr>'+
    '<th scope="col" style="color:#696969;width:1%;text-align:left;padding-right:20px">Test ID</th><th scope="col" style="color:#696969;width:1%;text-align:left;padding-left:4px;padding-right:23px">Test Date</th>'+
    '<th scope="col" style="color:#696969;width:1%;text-align:center;padding:8px 65px 8px 12px">Result</th>'+
    GAS.map(p=>'<th scope="col" style="color:#696969;text-align:center">'+p+'</th>').join('')+
-   '</tr></thead><tbody>'+rows+'</tbody></table></div></article>';
+   '</tr><tr class="limit-band"><th colspan="3" scope="row">Legal Limit (g/km)</th>'+data.headers.map(h=>'<th>'+h+'</th>').join('')+
+   '</tr></thead><tbody>'+rows+'</tbody></table><div class="delta-key"><span>More than 20% below</span><span>Within 20% below or at limit</span><span>Above limit</span><span>No result / limit</span><span>Legal limit</span></div></div></article>';
  }
  function regressionSelect(id,current){return '<label class="chart-control">Prediction<select id="'+id+'">'+Object.entries(window.EmissionRegression.labels).map(([key,label])=>'<option value="'+key+'" '+(key===current?'selected':'')+'>'+label+'</option>').join('')+'</select></label>'}
  function environmentControls(id){return pollutantSelect(id+'Pollutant',state[id+'Pollutant']||'CO2')+'<label class="chart-control">Cycle<select id="'+id+'Phase"><option value="p1" '+(state[id+'Phase']==='p1'?'selected':'')+'>Urban</option><option value="p2" '+(state[id+'Phase']==='p2'?'selected':'')+'>Extra Urban</option>'+(id==='temperatureEnvironment'?'<option value="mean" '+(state[id+'Phase']==='mean'?'selected':'')+'>Mean</option>':'')+'</select></label>'+regressionSelect(id+'Forecast',state[id+'Forecast'])}
@@ -85,7 +109,7 @@
   ['Forecasting','Emission Trends & Forecasting','M3 3v18h18 M6 16l5-6 4 3 7-9 M16 4h6v6']
  ];
  const titles={
-  limits:'Emission Compliance & Safety Margin',cycles:'Emission Results by Driving Cycle',
+  limits:'Emission Compliance & Deviation from Legal Limits',cycles:'Emission Results by Driving Cycle',
   mass:'Mass-Normalized CO₂ Emissions',stage1:'CO₂ Emission Grades – Stage 1',stage2:'CO₂ Emission Grades – Stage 2',
   mileage:'Vehicle Mileage vs Emissions',mean:'Mean Ambient Temperature vs Emissions',
   temperature:'Ambient Temperature vs Emissions by Cycle',humidity:'Absolute Humidity vs Emissions by Cycle',
@@ -358,6 +382,7 @@
    write(labels[i],x+16,220,17,colors[i],true);
    write(value,x+16,267,34,colors[i],true);
   });
+  const matrix=single?complianceData(list):null;
   let y=332;
   function heading(){
    write(single?titles.limits:'Results by vehicle',50,y,22,ink,true);
@@ -367,6 +392,12 @@
    const columns=single?[65,394,535,714,900,1086,1272]:[65,600,820,1040,1260];
    columnLabels.forEach((v,i)=>write(v,columns[i],y+27,16,'white',true,300,i?'center':'left'));
    y+=44;
+   if(single){
+    rect(50,y,1314,30,'#deebe6');
+    write('Legal Limit (g/km)',326,y+20,16,ink,true,410,'center');
+    matrix.headers.forEach((h,i)=>write(h,714+i*186,y+20,16,ink,true,170,'center'));
+    y+=32;
+   }
   }
   heading();
   const items=single?list:models;
@@ -379,12 +410,17 @@
     const v=status(r),key=v==='Pass'?1:v==='Fail'?2:3;
     face(key,535,y+26,38);
     GAS.forEach((p,i)=>{
-     const el=document.createElement('tr');el.innerHTML=distanceCell(r,p);
-     const cell=el.firstElementChild,x=714+i*186;
-     const [bg,fg]=({ok:['#def2e6',green],near:['#fff0c9','#815400'],over:['#f8d9da',red],unknown:['#eef2ef',muted]})[cell.className];
+     const c=matrix.rows[index][i],x=714+i*186;
+     const [bg,fg]=({ok:['#def2e6',green],near:['#fff0c9','#815400'],over:['#f8d9da',red],unknown:['#eef2ef',muted]})[c.cls];
      rect(x-90,y,180,52,bg);
-     const lines=cell.children.length?[...cell.children].map(c=>c.textContent):[cell.textContent];
-     lines.forEach((t,j)=>write(t,x,y+(lines.length===1?32:21+j*21),j?15:16,fg,!j,169,'center'));
+     write(c.actual,x,y+(c.label||c.local?18:32),16,fg,true,170,'center');
+     write([c.label,c.local].filter(Boolean).join(' · '),x,y+35,14,fg,false,170,'center');
+     if(c.pct!=null){
+      rect(x-72,y+42,144,4,'#cbd7d4');
+      const width=c.width*1.44;
+      rect(c.pct>0?x:x-width,y+42,width,4,fg);
+      rect(x-1,y+39,2,10,ink);
+     }
     });
    }else{
     write(r,60,y+33,18,ink,true,325);
@@ -392,7 +428,7 @@
    }
    y+=54;
   }
-  write(single?'Positive margin = below limit. Negative margin = above limit. Result follows the Test Register.':'Results follow the Test Register. Each vehicle uses its own test sequence.',50,y+30,16,muted);
+  write(single?'↓ Below limit    |    ↑ Above limit    |    Amber = within 20% below or at limit. Result follows the Test Register.':'Results follow the Test Register. Each vehicle uses its own test sequence.',50,y+30,16,muted);
   await finish();
   const chapters=reportPlan(single),total=chapters.reduce((n,c)=>n+c.groups.length,0);
   let done=0;
