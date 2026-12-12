@@ -986,6 +986,80 @@
   }
   return chapters.sort((a,b)=>a.number-b.number);
  }
+ const reportChartDescriptions={
+  overview:'Test outcomes and overall pass rate.',limits:'Measured emissions versus legal limits.',pareto:'Ranked frequency of emission limit exceedances.',
+  cycles:'Compare emissions across driving cycles.',mass:'CO₂ emissions relative to vehicle mass.',grades:'Emission grades for each regulatory stage.',
+  shares:'Percentage of tests in each grade.',mileage:'Relationship between mileage and emissions.',temperature:'Temperature and emission measurements by cycle.',
+  humidity:'Absolute humidity and emissions.',pressure:'Barometric pressure and emissions.',matrix:'Pearson correlations across measured variables.',
+  trade:'Paired emission measurements and legal limits.',yearBox:'Yearly spread, median and outliers.',change:'Screen for a shift in the emission level.',
+  histogram:'Frequency distribution, density and normality.',imr:'Individual values and consecutive moving ranges.',trend:'Test sequence and forecast.'
+ };
+ function reportPreviewSample(key){
+  const line=(d,c='#206c56')=>'<path d="'+d+'" stroke="'+c+'" stroke-width="2.1" fill="none" stroke-linecap="round" stroke-linejoin="round"/>';
+  const rect=(x,y,w,h,c)=>'<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="2" fill="'+c+'"/>';
+  const point=(x,y,c='#206c56')=>'<circle cx="'+x+'" cy="'+y+'" r="3" fill="'+c+'"/>';
+  const axes='<path d="M22 13V100H242" stroke="#b6c8c0" fill="none"/>'+[30,52,75].map(y=>'<path d="M22 '+y+'H242" stroke="#e9efec"/>').join('');
+  const series=[[30,70],[57,56],[84,65],[111,43],[138,55],[165,34],[192,42],[219,28]];
+  const trend=line('M'+series.map(p=>p.join(' ')).join('L'))+series.map(p=>point(...p)).join('');
+  let body=axes;
+  if(key==='overview')body=[0,1,2].map((i)=>rect(13+i*81,34,72,48,['#e2efe9','#dbf0e2','#f4e3e3'][i])+'<path d="M'+(26+i*81)+' 48h39m-39 17h24" stroke="#78998a" stroke-width="3"/>').join('');
+  else if(key==='limits'||key==='matrix')body=Array.from({length:5},(_,i)=>Array.from({length:5},(_,j)=>rect(36+j*36,9+i*19,33,16,['#dbeee2','#f8e7c9','#f0cdd1','#a8d7c6','#5b9c84'][(i*3+j*2)%5])).join('')).join('');
+  else if(key==='histogram')body+=[13,32,55,78,66,34,14,7].map((h,i)=>rect(28+i*26,100-h,23,h,i<5?'#5c9b81':'#c97983')).join('')+line('M28 93Q58 75 82 44T130 22Q165 35 191 80T236 97','#397fb5');
+  else if(key==='yearBox')body+=[0,1,2,3].map((i)=>{const x=43+i*49,y=33+i%2*13;return line('M'+x+' '+(y-12)+'V'+(y+52),'#5f8575')+rect(x-9,y,18,31,['#8ab8a4','#83b2cd'][i%2])+line('M'+(x-9)+' '+(y+15)+'h18','#356452')}).join('');
+  else if(key==='trade'||['mileage','temperature','humidity','pressure'].includes(key))body+=series.flatMap(([x,y],i)=>[point(x,y,i%2?'#397fb5':'#206c56'),point(x+8,y+13-(i%3)*7,i%2?'#206c56':'#397fb5')]).join('')+(key==='trade'?'<path d="M22 42H242M163 13V100" stroke="#bd6572" stroke-dasharray="4 3"/>':line('M28 78L229 25','#d28743'));
+  else if(key==='pareto'||key==='cycles')body+=[75,58,43,32,21,14].map((h,i)=>rect(29+i*35,100-h,25,h,['#5c9b81','#83b2cd','#d8a364'][key==='cycles'?i%3:0])).join('')+(key==='pareto'?line('M42 67L77 46L112 32L147 22L182 17L217 13','#315e7c'):'');
+  else if(key==='shares')body=[0,1,2].map(i=>rect(23,18+i*31,65+i*10,19,'#79b69a')+rect(88+i*10,18+i*31,73-i*8,19,'#91b6d2')+rect(161+i*2,18+i*31,78-i*2,19,'#d7a56b')).join('');
+  else if(key==='imr')body='<path d="M22 8V48H242M22 61V101H242M22 19H242M22 72H242" stroke="#b6c8c0" fill="none"/>'+line('M28 35L58 26L89 33L120 17L151 31L183 23L231 30')+line('M28 94L58 80L89 91L120 68L151 92L183 83L231 94','#397fb5');
+  else if(key==='change')body+=line('M28 76L57 70L84 77L111 72L138 38L165 45L192 34L231 40')+'<path d="M128 13V100" stroke="#c47c26" stroke-dasharray="3 3"/>';
+  else body+=trend;
+  return '<svg viewBox="0 0 256 112" role="img" aria-label="Illustrative chart sample" xmlns="http://www.w3.org/2000/svg">'+body+'</svg>';
+ }
+ function reportPreviewImage(item,entry,list,source){
+  const single=source.vehicles.size===1;
+  const fields=Object.fromEntries(item.fields.map(f=>[f.key,[entry.fields[f.key]?.[0]||f.initial]]));
+  const models=[...source.vehicles],images=[];
+  const canvas=document.createElement('canvas'),w=700,h=355;
+  function capture(paint,height=h){
+   canvas.width=w;canvas.height=height;
+   const ctx=canvas.getContext('2d');if(!ctx)throw Error('Preview unavailable');
+   ctx.fillStyle='#fff';ctx.fillRect(0,0,w,height);paint(ctx,w,height);images.push(canvas.toDataURL('image/png'));
+  }
+  function text(ctx,value,x,y,size=14,color='#315e50'){
+   ctx.font=size+'px "Times New Roman", serif';ctx.fillStyle=color;ctx.textAlign='left';ctx.textBaseline='middle';ctx.fillText(String(value),x,y);
+  }
+  try{
+   if(item.key==='overview')capture(ctx=>{
+    const stats=metrics(list);stats.forEach(([label,value],i)=>{const x=22+(i%3)*223,y=25+Math.floor(i/3)*151;ctx.fillStyle=['#edf5f2','#e1f4eb','#fbecee','#eff2f5','#e7f2f7'][i];ctx.fillRect(x,y,210,132);text(ctx,label,x+14,y+29,17);text(ctx,value,x+14,y+82,32)});
+   },330);
+   else if(item.key==='limits')capture(ctx=>{
+    const d=complianceData(list);if(!d.rows.length)throw Error('No results');
+    const rows=d.rows.slice(0,6);text(ctx,'Test ID',13,26);GAS.forEach((p,i)=>text(ctx,p,153+i*135,26));
+    rows.forEach((row,i)=>{const y=45+i*46;text(ctx,list[i].id,13,y+19,13);row.forEach((cell,j)=>{const x=143+j*135;ctx.fillStyle=({ok:'#dceee2',near:'#f9edcf',over:'#f5d9de',unknown:'#eef1ef'})[cell.cls]||'#eef1ef';ctx.fillRect(x,y,126,40);text(ctx,cell.actual,x+8,y+20,14)})});
+   });
+   else{
+    const groups=reportPlan(single,{[item.key]:{enabled:true,fields}}).flatMap(c=>c.groups);
+    const group=groups[0];if(!group)throw Error('No preview');
+    if(group.insights){
+     const visuals=group.insights(list,models).filter(Boolean);
+     if(!visuals.length)throw Error('Insufficient data');
+     const d=visuals[0];
+     if(d.kind==='imr')capture((ctx,w,h)=>{const gap=9,panel=(h-gap)/2;for(const [i,part] of ['I','MR'].entries()){ctx.save();ctx.translate(0,i*(panel+gap));paintInsight(ctx,{...d,part},w,panel,false);ctx.restore()}},530);
+     else capture((ctx,w,h)=>paintInsight(ctx,d,w,h,false),d.kind==='matrix'?Math.max(330,64+d.labels.length*39):d.kind==='shares'?Math.max(300,148+d.rows.length*80):h);
+    }else{
+     const plot=group.plots[0],frame={id:plot.id,notes:[]};
+     plot.run(chartRenderer({...source,vehicles:new Set(models),...plot.options},frame),list);
+     if(!frame.config||!window.Chart)throw Error('Insufficient data');
+     canvas.width=w;canvas.height=h;
+     const config=frame.config;Object.assign(config.options,{responsive:false,animation:false,events:[],devicePixelRatio:1});
+     const chart=new Chart(canvas,config);
+     try{images.push(canvas.toDataURL('image/png'))}finally{chart.destroy()}
+    }
+   }
+   if(!images.length)throw Error('No preview');
+   return {markup:images.map(src=>'<img alt="'+esc(item.title)+' preview" src="'+src+'">').join(''),sample:false};
+  }catch(e){return {markup:reportPreviewSample(item.key),sample:true}}
+  finally{canvas.width=canvas.height=1}
+ }
  function chooseReport(list,source){
   document.getElementById('reportOptionsDialog')?.remove();
   const spec=reportOptions(source.vehicles.size===1,source),selection=reportDefaultSelection(spec);
@@ -995,8 +1069,27 @@
   const fields=(item)=>item.fields.map(f=>'<fieldset data-field="'+f.key+'"><legend>'+esc(f.label)+'</legend><div class="report-option-values">'+f.options.map(([value,label])=>'<label class="report-choice"><input type="checkbox" value="'+esc(value)+'" '+(selection[item.key].fields[f.key].includes(value)?'checked':'')+'><span>'+esc(label)+'</span></label>').join('')+'</div><button type="button" class="report-field-all">All / none</button></fieldset>').join('');
   body.innerHTML=[1,2,3,4,5].map(chapter=>{
    const items=spec.filter(x=>x.chapter===chapter);if(!items.length)return '';
-   return '<section class="report-options-chapter"><h4>'+esc(chaptersUI[chapter][0])+'</h4>'+items.map(item=>'<article class="report-option-card" data-key="'+item.key+'"><label class="report-chart-toggle"><input type="checkbox" class="report-chart-check" checked><span>'+esc(item.title)+'</span></label>'+(item.fields.length?'<div class="report-option-fields">'+fields(item)+'</div>':'')+'</article>').join('')+'</section>';
+   return '<section class="report-options-chapter"><h4>'+chapterIcon(chapter)+'<span>'+esc(chaptersUI[chapter][0])+'</span><small>'+items.length+' items</small></h4>'+items.map(item=>'<article class="report-option-card" data-key="'+item.key+'"><div class="report-option-main"><div class="report-thumb" aria-label="Chart preview"><div class="report-thumb-media">'+reportPreviewSample(item.key)+'</div><span class="report-thumb-label">Illustrative sample</span></div><div class="report-option-info"><label class="report-chart-toggle"><input type="checkbox" class="report-chart-check" checked><span>'+esc(item.title)+'</span></label><p class="report-chart-desc">'+esc(reportChartDescriptions[item.key]||'')+'</p><div class="report-badges"></div></div></div>'+(item.fields.length?'<div class="report-option-fields">'+fields(item)+'</div>':'')+'</article>').join('')+'</section>';
   }).join('');
+  const previewCache=new Map(),previewQueue=new Map();let previewScheduled=false;
+  function queuePreview(item,entry,card){
+   const signature=JSON.stringify(item.fields.map(f=>entry.fields[f.key]?.[0]||f.initial));
+   const previous=previewCache.get(item.key);if(previous===signature)return;
+   previewQueue.set(item.key,{item,entry:{fields:structuredClone(entry.fields)},card,signature});
+   if(!previewScheduled){previewScheduled=true;requestAnimationFrame(flushPreview)}
+  }
+  function flushPreview(){
+   previewScheduled=false;if(!dialog.open){previewQueue.clear();return}
+   const next=previewQueue.entries().next().value;if(!next)return;
+   const [key,job]=next;previewQueue.delete(key);
+   const p=reportPreviewImage(job.item,job.entry,list,source);
+   if(job.card.isConnected){
+    job.card.querySelector('.report-thumb-media').innerHTML=p.markup;
+    const label=job.card.querySelector('.report-thumb-label');label.textContent=p.sample?'Illustrative sample':'Data preview';label.classList.toggle('is-sample',p.sample);
+    previewCache.set(key,job.signature);
+   }
+   if(previewQueue.size){previewScheduled=true;requestAnimationFrame(flushPreview)}
+  }
   function sync(){
    let n=0,invalid=false;
    for(const item of spec){
@@ -1008,7 +1101,9 @@
      const checked=[...field.querySelectorAll('input:checked')].map(e=>e.value);selection[item.key].fields[f.key]=checked;
      if(enabled&&!checked.length)invalid=true;
     }
-    if(enabled)n++;
+    const badges=card.querySelector('.report-badges');
+    badges.innerHTML=item.fields.map(f=>{const values=selection[item.key].fields[f.key];const labels=values.map(v=>f.options.find(([k])=>k===v)?.[1]||v);const label=f.key==='method'&&values[0]==='best'?'Best forecast':labels[0]||'None';return '<span class="report-badge">'+esc(f.label)+': '+esc(label)+(labels.length>1?' +'+(labels.length-1):'')+'</span>'}).join('');
+    if(enabled){n++;queuePreview(item,selection[item.key],card)}
    }
    count.textContent=invalid?'Choose at least one value for each selected field.':n+' of '+spec.length+' sections selected';
    submit.disabled=invalid||!n;
@@ -1030,7 +1125,7 @@
    let result=null;
    form.onsubmit=e=>{e.preventDefault();sync();if(submit.disabled)return;result=structuredClone(selection);dialog.close()};
    dialog.addEventListener('close',()=>{dialog.remove();resolve(result)},{once:true});
-   dialog.showModal();
+   dialog.showModal();sync();
   });
  }
  let exporting=false;
