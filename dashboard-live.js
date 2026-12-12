@@ -471,7 +471,7 @@
    '<button type="button" role="tab" id="chapterTab'+n+'" aria-selected="'+(n===state.chapter)+'" aria-controls="reportChapter" tabindex="'+(n===state.chapter?0:-1)+'" data-chapter="'+n+'">'+chapterIcon(n)+chaptersUI[n][0]+'</button>').join('')+'</nav>';
   if(state.chapter===1)return nav+section(1,overviewCards(list));
   if(state.chapter===2){
-  const panels='<div class="dashboard-unit-chart cycle-panel"><div class="chart-box"><canvas id="groupedCycles"></canvas></div><div class="cycle-legend" id="cycle-legend">'+cycleSpecs.map(([key,label])=>'<span><i aria-hidden="true" style="background:'+PHASE_COLORS[key]+'"></i>'+label+'</span>').join('')+'</div></div><input type="range" class="cycle-scroll" id="cycleScroll" min="0" max="0" value="0" step="1" aria-label="Scroll through tests" aria-controls="groupedCycles" hidden>';
+  const panels='<div class="dashboard-unit-chart cycle-panel"><div class="chart-box"><canvas id="groupedCycles"></canvas></div><div class="cycle-legend" id="cycle-legend">'+cycleSpecs.map(([key,label])=>'<span><i aria-hidden="true" style="background:'+PHASE_COLORS[key]+'"></i>'+label+'</span>').join('')+'</div></div><input type="range" class="chart-scroll" id="cycleScroll" min="0" max="0" value="0" step="1" aria-label="Scroll through tests" aria-controls="groupedCycles" hidden>';
   const cycles='<article class="dashboard-card wide"><div class="dashboard-card-head"><div><h3>'+titles.cycles+'</h3></div><div class="dashboard-card-actions">'+pollutantSelect('phasePollutant',state.phasePollutant)+'</div></div><div class="dashboard-unit-grid">'+panels+'</div></article>';
   return nav+section(2,'<div class="dashboard-grid">'+heatmapHTML(list)+insightCard('pareto')+cycles+'</div>');
   }
@@ -1006,6 +1006,7 @@
    (list.length?sectionsHTML(list):'<div class="dashboard-empty">'+(state.vehicles.size?'No tests match the selected vehicle and Solar Hijri date range.':'Select a Commercial Name above to display charts.')+'</div>');
   bind();if(list.length){const first=root.querySelector('.report-section');requestAnimationFrame(()=>{if(first?.isConnected){
    draw(list);
+   root.querySelectorAll(".dashboard-heatmap,.insight-frame").forEach(bindChartScroll);
    const button=$('exportResultsPDF');
    button.disabled=exporting;
    if(exporting)button.textContent='Preparing…';
@@ -1115,6 +1116,54 @@
    (c.count?'<div style="display:flex;flex:0 0 100%;gap:7px;flex-wrap:wrap" aria-label="'+(grade?'CO₂ (g/km) · ':'')+'Rolling RMSE · last '+c.count+' tests">'+badges+'</div>':'')+
    (error?'<span style="color:#864c17">Selected model unavailable. '+esc(error)+'</span>':'')+'</div>';
  }
+ function chartGestures(surface,rail,step,position,move){
+  let drag=null,wheel=0;
+  rail.oninput=()=>move(rail.valueAsNumber);
+  surface.onpointerdown=e=>{
+   if(rail.hidden||!e.isPrimary||e.button!==0)return;
+   drag={x:e.clientX,start:position(),id:e.pointerId};
+   surface.setPointerCapture(e.pointerId);
+  };
+  surface.onpointermove=e=>{
+   if(drag?.id===e.pointerId)move(drag.start+(drag.x-e.clientX)/step);
+  };
+  surface.onlostpointercapture=surface.onpointerup=surface.onpointercancel=()=>{drag=null};
+  surface.onwheel=rail.onwheel=e=>{
+   const dx=e.shiftKey&&!e.deltaX?e.deltaY:e.deltaX;
+   if(rail.hidden||!dx||e.ctrlKey||(!e.shiftKey&&Math.abs(dx)<Math.abs(e.deltaY)))return;
+   e.preventDefault();
+   wheel+=dx*(e.deltaMode?56:1);
+   const steps=Math.trunc(wheel/step);
+   wheel-=steps*step;
+   if(steps)move(position()+steps);
+  };
+  return ()=>{
+   rail.oninput=rail.onwheel=null;
+   surface.onwheel=surface.onpointerdown=surface.onpointermove=surface.onlostpointercapture=surface.onpointerup=surface.onpointercancel=null;
+  };
+ }
+ function bindChartScroll(box){
+  const content=box.querySelector('canvas,table');
+  if(!content)return;
+  const rail=document.createElement('input');
+  rail.type='range';rail.min=0;rail.step=1;rail.className='chart-scroll';
+  rail.setAttribute('aria-controls',content.id);
+  rail.setAttribute('aria-label','Scroll '+(box.closest('article')?.querySelector('h3')?.textContent||'chart'));
+  box.after(rail);
+  const sync=()=>{rail.value=box.scrollLeft};
+  function resize(){
+   const max=Math.max(0,box.scrollWidth-box.clientWidth);
+   rail.hidden=max<=1;rail.max=max;
+   box.classList.toggle('chart-pannable',!rail.hidden);
+   sync();
+  }
+  const release=chartGestures(box,rail,1,()=>box.scrollLeft,x=>{box.scrollLeft=x;sync()});
+  box.onscroll=sync;
+  const observer=window.ResizeObserver?new ResizeObserver(resize):null;
+  observer?.observe(box);observer?.observe(content);
+  resize();
+  charts.push({destroy(){observer?.disconnect();release();box.onscroll=null;box.classList.remove('chart-pannable');rail.remove()}});
+ }
  function chartRenderer(state,frame=null){
  function emptyCanvas(id,message='Insufficient data to draw this chart.'){if(frame)return;const canvas=$(id);if(canvas)canvas.parentElement.innerHTML='<div class="dashboard-chart-empty">'+esc(message)+'</div>'}
  function rangeBand(min,max,label){return {id:'band'+min+max+label,afterDraw(chart){const y=chart.scales.y;if(!y)return;const top=y.getPixelForValue(max),bottom=y.getPixelForValue(min),area=chart.chartArea,ctx=chart.ctx;ctx.save();ctx.fillStyle='#5ca67d1d';ctx.fillRect(area.left,top,area.right-area.left,bottom-top);ctx.strokeStyle='#4d9a70';ctx.setLineDash([5,4]);for(const py of [top,bottom]){ctx.beginPath();ctx.moveTo(area.left,py);ctx.lineTo(area.right,py);ctx.stroke()}ctx.fillStyle='#347754';ctx.font='11px "Times New Roman"';ctx.fillText(label,area.left+5,top+13);ctx.restore()}}}
@@ -1156,7 +1205,7 @@
  function meta(r,p){return {id:r.id,date:r.date,vehicle:r.model,category:r.category,pollutant:p,limit:p?limitValue(r,p):null}}
  function cycleWindow(labels,series){
   const rail=$('cycleScroll');
-  let start=0,last=0,drag=null,wheel=0;
+  let start=0,last=0,release;
   function move(chart,value){
    const next=Math.max(0,Math.min(last,Math.round(value)));
    if(next===start)return;
@@ -1170,6 +1219,8 @@
     const count=Math.min(labels.length,Math.max(1,Math.floor((chart.width-76)/56)));
     last=labels.length-count;
     start=Math.min(start,last);
+    if(!release)release=chartGestures(chart.canvas,rail,56,()=>start,x=>move(chart,x));
+    chart.canvas.classList.toggle('chart-pannable',!!last);
     rail.hidden=!last;
     rail.max=last;
     rail.value=start;
@@ -1179,33 +1230,8 @@
      d.data=series[i].data.slice(start,start+count);
      d.meta=series[i].meta.slice(start,start+count);
     });
-    rail.oninput=()=>move(chart,rail.valueAsNumber);
-    const canvas=chart.canvas;
-    canvas.style.touchAction=last?'pan-y pinch-zoom':'auto';
-    canvas.onpointerdown=e=>{
-     if(last&&e.isPrimary&&e.button===0){
-      drag={x:e.clientX,start,id:e.pointerId};
-      canvas.setPointerCapture(e.pointerId);
-     }
-    };
-    canvas.onpointermove=e=>{
-     if(drag?.id===e.pointerId)move(chart,drag.start+(drag.x-e.clientX)/56);
-    };
-    canvas.onlostpointercapture=canvas.onpointerup=canvas.onpointercancel=()=>{drag=null};
-    canvas.onwheel=rail.onwheel=e=>{
-     const dx=e.shiftKey&&!e.deltaX?e.deltaY:e.deltaX;
-     if(!last||!dx||(!e.shiftKey&&Math.abs(dx)<Math.abs(e.deltaY)))return;
-     e.preventDefault();
-     wheel+=dx*(e.deltaMode?56:1);
-     const steps=Math.trunc(wheel/56);
-     wheel-=steps*56;
-     if(steps)move(chart,start+steps);
-    };
    },
-   beforeDestroy({canvas}){
-    rail.oninput=rail.onwheel=null;
-    canvas.onwheel=canvas.onpointerdown=canvas.onpointermove=canvas.onlostpointercapture=canvas.onpointerup=canvas.onpointercancel=null;
-   },
+   beforeDestroy({canvas}){release?.();canvas.classList.remove('chart-pannable')},
    tick(value){return start+Number(value)+1}
   };
  }
