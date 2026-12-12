@@ -54,3 +54,17 @@
 .grade-stack .chart-box{height:680px}
 .dashboard-filter-actions .btn{display:inline-flex;align-items:center;justify-content:center;text-align:center}
 @media(max-width:760px){.grade-stack .chart-box{height:580px}}
+
+#dashboardPanel .dashboard-filter-actions .btn{
+ box-sizing:border-box;flex:0 0 106px;width:106px;min-width:0;height:42px;
+ padding:0 6px;background:transparent;border:1px solid #cdd4d2;color:#34413f;box-shadow:none;
+ white-space:nowrap;
+}
+#dashboardPanel .dashboard-filter-actions .btn:hover{border-color:#74847e}
+@media(max-width:1100px){
+ #dashboardPanel .dashboard-filter-actions .btn{flex:1 1 0;width:auto}
+}
+@media(max-width:460px){
+ #dashboardPanel .dashboard-filter-actions{gap:5px}
+ #dashboardPanel .dashboard-filter-actions .btn{font-size:13px;padding:0 2px}
+}
