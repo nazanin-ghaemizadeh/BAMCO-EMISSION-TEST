@@ -198,10 +198,6 @@
 .report-section .cycle-panel>.chart-box{background:transparent;box-shadow:none;border:0;margin:0}
 .cycle-panel>.cycle-legend{padding:0 12px 14px}
 
-.report-section .grade-card>.dashboard-card-head{flex-flow:row wrap;justify-content:flex-start;align-items:center;gap:8px 20px}
-.grade-card .dashboard-card-actions{width:auto}
-.grade-card .chart-control{display:flex;align-items:center;gap:8px}
-.grade-card .chart-control select{margin-top:0;width:210px;max-width:60vw}
 .report-section .grade-stack .dashboard-unit-chart+.dashboard-unit-chart::before{display:none}
 .report-section .grade-stack .dashboard-unit-chart>.stage-title{display:block;text-align:center;margin:0;padding:14px 0 0;background:#fff;border:1px solid #dce8e1;border-bottom:0;border-radius:15px 15px 0 0}
 .report-section .grade-stack .stage-title+.chart-box{margin-top:0;border-top:0;border-radius:0 0 15px 15px}
