@@ -16,7 +16,7 @@
  const chartFontCSS=()=>CHART_FONT.style+' '+CHART_FONT.weight+' '+CHART_FONT.size+'px '+CHART_FONT.family;
  const cycleSpecs=[['p1','Urban'],['p2','Extra Urban'],['combined','Combined']];
  const PHASE_COLORS={p1:'#24866a',p2:'#397fb5',combined:'#d27a2c'};
- const state={chapter:1,matrixPollutant:"CO",tradeX:'CO',tradeY:'NOx',yearBoxPollutant:'ALL',changePollutant:'CO',histogramPollutant:'CO',imrPollutant:'CO',rows:[],vehicles:new Set(),pendingVehicles:new Set(),from:'',to:'',pendingFrom:'',pendingTo:'',phasePollutant:'CO',trendPollutant:'CO',mileagePollutant:'CO',temperaturePollutant:'CO',ecuPollutant:'ALL',forecast:'linear',mileageForecast:'linear',temperatureForecast:'linear',gradeForecast:'linear',massForecast:'linear',temperatureEnvironmentPhase:'p1',humidityEnvironmentPhase:'p1',pressureEnvironmentPhase:'p1',temperatureEnvironmentForecast:'linear',humidityEnvironmentForecast:'linear',pressureEnvironmentForecast:'linear',loaded:false,preview:false};
+ const state={chapter:1,matrixPollutant:"CO",tradeX:'CO',tradeY:'NOx',yearBoxPollutant:'ALL',changePollutant:'CO',histogramPollutant:'CO',imrPollutant:'CO',rows:[],vehicles:new Set(),pendingVehicles:new Set(),from:'',to:'',pendingFrom:'',pendingTo:'',phasePollutant:'CO',trendPollutant:'CO',mileagePollutant:'CO',temperaturePollutant:'CO',ecuPollutant:'ALL',forecast:'linear',mileageForecast:'linear',temperatureForecast:'linear',gradeForecast:'linear',massForecast:'linear',temperatureEnvironmentPollutant:'CO',humidityEnvironmentPollutant:'CO',pressureEnvironmentPollutant:'CO',temperatureEnvironmentPhase:'p1',humidityEnvironmentPhase:'p1',pressureEnvironmentPhase:'p1',temperatureEnvironmentForecast:'linear',humidityEnvironmentForecast:'linear',pressureEnvironmentForecast:'linear',loaded:false,preview:false};
  const charts=[];
  const $=id=>document.getElementById(id);
  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -124,7 +124,7 @@
    (list.length>pageSize?'<nav id="compliancePages" aria-label="Test pages"><button type="button" class="prev" disabled>Previous</button><span aria-live="polite">1–'+pageSize+' of '+list.length+'</span><button type="button" class="next">Next</button></nav>':'')+'</div></article>';
  }
  function regressionSelect(id,current){return '<label class="chart-control">Prediction<select id="'+id+'">'+Object.entries(window.EmissionRegression.labels).map(([key,label])=>'<option value="'+key+'" '+(key===current?'selected':'')+'>'+label+'</option>').join('')+'</select></label>'}
- function environmentControls(id){return pollutantSelect(id+'Pollutant',state[id+'Pollutant']||'CO2')+'<label class="chart-control">Cycle<select id="'+id+'Phase"><option value="p1" '+(state[id+'Phase']==='p1'?'selected':'')+'>Urban</option><option value="p2" '+(state[id+'Phase']==='p2'?'selected':'')+'>Extra Urban</option>'+(id==='temperatureEnvironment'?'<option value="mean" '+(state[id+'Phase']==='mean'?'selected':'')+'>Mean</option>':'')+'</select></label>'+regressionSelect(id+'Forecast',state[id+'Forecast'])}
+ function environmentControls(id){return pollutantSelect(id+'Pollutant',state[id+'Pollutant']||'CO')+'<label class="chart-control">Cycle<select id="'+id+'Phase"><option value="p1" '+(state[id+'Phase']==='p1'?'selected':'')+'>Urban</option><option value="p2" '+(state[id+'Phase']==='p2'?'selected':'')+'>Extra Urban</option>'+(id==='temperatureEnvironment'?'<option value="mean" '+(state[id+'Phase']==='mean'?'selected':'')+'>Mean</option>':'')+'</select></label>'+regressionSelect(id+'Forecast',state[id+'Forecast'])}
  function gradeCharts(list){return '<section class="dashboard-section"><article class="dashboard-card wide grade-card"><div class="dashboard-card-head"><h3>CO₂ Grades</h3><div class="dashboard-card-actions">'+regressionSelect('gradeForecastMethod',state.gradeForecast)+'</div></div><div class="dashboard-unit-grid grade-stack">'+[1,2].map(stage=>'<div class="dashboard-unit-chart"><strong class="stage-title">Stage '+stage+'</strong><div class="chart-box"><canvas id="gradeChart0Stage'+stage+'"></canvas></div></div>').join('')+'</div></article></section>'}
 
  const chaptersUI=[
@@ -939,7 +939,7 @@
    options.push(item('mileage',4,titles.mileage,[gas(source.mileagePollutant),pred()]));
    for(const id of ['temperature','humidity','pressure']){
     const k=id+'Environment',phases=[['p1','Urban'],['p2','Extra Urban'],...(id==='temperature'?[['mean','Mean']]:[])];
-    options.push(item(id,4,titles[id],[gas(source[k+'Pollutant']||'CO2'),field('phase','Cycle',phases,source[k+'Phase']),pred()]));
+    options.push(item(id,4,titles[id],[gas(source[k+'Pollutant']||'CO'),field('phase','Cycle',phases,source[k+'Phase']),pred()]));
    }
    options.push(item('matrix',4,titles.matrix,[field('p','Pollutant',[['ALL','All pollutants'],...values(ALL)],source.matrixPollutant)]),
     item('trade',4,titles.trade,[field('x','X-axis pollutant',values(ALL),source.tradeX),field('y','Y-axis pollutant',values(ALL),source.tradeY)]),
@@ -1644,7 +1644,7 @@
   });
   sync();
   $('dfFrom').oninput=e=>{state.pendingFrom=e.target.value.trim()};$('dfTo').oninput=e=>{state.pendingTo=e.target.value.trim()};
-  $('resetDashboardFilters').onclick=()=>{state.chapter=1;state.vehicles.clear();state.pendingVehicles.clear();state.from='';state.to='';state.pendingFrom='';state.pendingTo='';Object.assign(state,{tradeX:'CO',tradeY:'NOx',changePollutant:'CO',histogramPollutant:'CO',imrPollutant:'CO'});render()};
+  $('resetDashboardFilters').onclick=()=>{state.chapter=1;state.vehicles.clear();state.pendingVehicles.clear();state.from='';state.to='';state.pendingFrom='';state.pendingTo='';Object.assign(state,{tradeX:'CO',tradeY:'NOx',changePollutant:'CO',histogramPollutant:'CO',imrPollutant:'CO',temperatureEnvironmentPollutant:'CO',humidityEnvironmentPollutant:'CO',pressureEnvironmentPollutant:'CO'});render()};
   const controls={tradeX:'tradeX',tradeY:'tradeY',yearBoxPollutant:'yearBoxPollutant',changePollutant:'changePollutant',histogramPollutant:'histogramPollutant',imrPollutant:'imrPollutant',matrixPollutant:'matrixPollutant',phasePollutant:'phasePollutant',trendPollutant:'trendPollutant',mileagePollutant:'mileagePollutant',temperaturePollutant:'temperaturePollutant',ecuPollutant:'ecuPollutant',forecastMethod:'forecast',mileageForecastMethod:'mileageForecast',temperatureForecastMethod:'temperatureForecast',gradeForecastMethod:'gradeForecast',massForecastMethod:'massForecast',...Object.fromEntries(['temperatureEnvironment','humidityEnvironment','pressureEnvironment'].flatMap(id=>[[id+'Pollutant',id+'Pollutant'],[id+'Phase',id+'Phase'],[id+'Forecast',id+'Forecast']]))};
   for(const [id,key] of Object.entries(controls)){if($(id))$(id).onchange=e=>{const top=window.scrollY;state[key]=e.target.value;render();requestAnimationFrame(()=>{$(id)?.focus({preventScroll:true});window.scrollTo(0,top)})}}
  }
@@ -1988,9 +1988,9 @@
   make(id,'scatter',[],datasets,UNIT[p],{scales:{x:{type:'linear',title:{display:true,text:xLabel}},y:{beginAtZero:true,title:{display:true,text:p+' ('+UNIT[p]+')'}}}});fitNote(id,notes);
  }
  function environmentChart(id,list,k1,k2,unit){
-  if(id==='temperatureEnvironment'&&state[id+'Phase']==='mean')return scatterByVehicle(id,list,state[id+'Pollutant']||'CO2',r=>r.temperature,'Mean ambient temperature (°C)',state[id+'Forecast']);
+  if(id==='temperatureEnvironment'&&state[id+'Phase']==='mean')return scatterByVehicle(id,list,state[id+'Pollutant']||'CO',r=>r.temperature,'Mean ambient temperature (°C)',state[id+'Forecast']);
   const key=state[id+'Phase']==='p2'?k2:k1,label=state[id+'Phase']==='p2'?'Extra Urban':'Urban',color=state[id+'Phase']==='p2'?'#4f82a5':'#206c56'; 
-  const p=state[id+'Pollutant']||'CO2',axis='Combined '+p+' ('+UNIT[p]+')';
+  const p=state[id+'Pollutant']||'CO',axis='Combined '+p+' ('+UNIT[p]+')';
   const records=chronological(list.filter(r=>phaseValue(r,p,'combined')!=null&&r[key]!=null)),points=records.map(r=>({x:phaseValue(r,p,'combined'),y:r[key]}));
   const values=points.map(p=>p.y),min=values.length?Math.min(...values):0,max=values.length?Math.max(...values):1,padding=Math.max(max-min,unit==='°C'?2:1)*.3;
   const ordered=records.map((r,i)=>({point:points[i],record:r})).sort((a,b)=>a.point.x-b.point.x);
