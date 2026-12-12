@@ -1151,44 +1151,11 @@
   return !!(window.matchMedia?.('(pointer: coarse), (max-width: 760px)').matches||
    /Android|iPhone|iPad|iPod/i.test(window.navigator?.userAgent||'')||window.navigator?.maxTouchPoints>1);
  }
- function deliverReport(blob,filename,mobile){
+ function deliverReport(blob,filename){
   const download=document.createElement('a'),url=URL.createObjectURL(blob);
-  download.href=url;download.download=filename;
-  const release=()=>setTimeout(()=>URL.revokeObjectURL(url),60000);
-  if(!mobile){
-   document.body.append(download);download.click();download.remove();release();return;
-  }
-  // The export can outlast the initial tap. Keep real links available for a fresh tap.
-  const panel=document.createElement('dialog');
-  panel.id='reportReady';panel.setAttribute('aria-labelledby','reportReadyTitle');
-  panel.innerHTML='<h3 id="reportReadyTitle">PDF ready</h3><p></p><div></div><form method="dialog"><button>Close</button></form>';
-  const actions=panel.querySelector('div'),detail=panel.querySelector('p');
-  detail.textContent=filename+' · '+(blob.size/1048576).toFixed(1)+' MB';
-  download.textContent='Download PDF';download.className='btn primary';
-  const open=document.createElement('a');
-  open.href=url;open.target='_blank';open.rel='noopener';open.className='btn';open.textContent='Open PDF';
-  actions.append(download,open);
-  if(navigator.share&&navigator.canShare&&window.File){
-   try{
-    const files=[new File([blob],filename,{type:'application/pdf'})];
-    if(navigator.canShare({files})){
-     const share=document.createElement('button');
-     share.type='button';share.className='btn';share.textContent='Share / Save';
-     share.onclick=async()=>{
-      try{await navigator.share({files})}
-      catch(e){if(e.name!=='AbortError')detail.textContent='Sharing unavailable. Use Download PDF or Open PDF.'}
-     };
-     actions.append(share);
-    }
-   }catch(e){/* Direct links remain available if file sharing is unsupported. */}
-  }
-  panel.onclose=()=>{panel.remove();release()};
-  document.body.append(panel);
-  if(panel.showModal)panel.showModal();
-  else{
-   panel.setAttribute('open','');
-   panel.querySelector('form').onsubmit=e=>{e.preventDefault();panel.onclose()};
-  }
+  download.href=url;download.download=filename;download.style.display='none';
+  document.body.append(download);
+  try{download.click()}finally{download.remove();setTimeout(()=>URL.revokeObjectURL(url),60000)}
  }
  // Do not keep a browser-backed canvas snapshot for every page on mobile.
  async function encodeReportPage(canvas,ctx,mobile){
@@ -1587,7 +1554,7 @@
   await finish(0);
   const blob=reportPDF(pages,sheet.width,sheet.height,contents);
   const filename='BAMCO_Emission_'+(single?models[0]:'Comparison').replace(/[^\p{L}\d_-]+/gu,'_')+'_'+date.replaceAll('/','-')+'.pdf';
-  deliverReport(blob,filename,mobile);
+  deliverReport(blob,filename);
   }finally{
    pages.length=0;
    target.width=target.height=sheet.width=sheet.height=1;
