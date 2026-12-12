@@ -471,7 +471,7 @@
    '<button type="button" role="tab" id="chapterTab'+n+'" aria-selected="'+(n===state.chapter)+'" aria-controls="reportChapter" tabindex="'+(n===state.chapter?0:-1)+'" data-chapter="'+n+'">'+chapterIcon(n)+chaptersUI[n][0]+'</button>').join('')+'</nav>';
   if(state.chapter===1)return nav+section(1,overviewCards(list));
   if(state.chapter===2){
-  const panels='<div class="dashboard-unit-chart cycle-panel"><div class="chart-box"><canvas id="groupedCycles"></canvas></div><div class="cycle-legend" id="cycle-legend">'+cycleSpecs.map(([key,label])=>'<span><i aria-hidden="true" style="background:'+PHASE_COLORS[key]+'"></i>'+label+'</span>').join('')+'</div></div><div class="cycle-scroll" id="cycleScroll" tabindex="0" role="region" aria-label="Scroll through tests" aria-controls="groupedCycles" hidden><div></div></div>';
+  const panels='<div class="dashboard-unit-chart cycle-panel"><div class="chart-box"><canvas id="groupedCycles"></canvas></div><div class="cycle-legend" id="cycle-legend">'+cycleSpecs.map(([key,label])=>'<span><i aria-hidden="true" style="background:'+PHASE_COLORS[key]+'"></i>'+label+'</span>').join('')+'</div></div><input type="range" class="cycle-scroll" id="cycleScroll" min="0" max="0" value="0" step="1" aria-label="Scroll through tests" aria-controls="groupedCycles" hidden>';
   const cycles='<article class="dashboard-card wide"><div class="dashboard-card-head"><div><h3>'+titles.cycles+'</h3></div><div class="dashboard-card-actions">'+pollutantSelect('phasePollutant',state.phasePollutant)+'</div></div><div class="dashboard-unit-grid">'+panels+'</div></article>';
   return nav+section(2,'<div class="dashboard-grid">'+heatmapHTML(list)+insightCard('pareto')+cycles+'</div>');
   }
@@ -1156,35 +1156,56 @@
  function meta(r,p){return {id:r.id,date:r.date,vehicle:r.model,category:r.category,pollutant:p,limit:p?limitValue(r,p):null}}
  function cycleWindow(labels,series){
   const rail=$('cycleScroll');
-  let start=0,count=0;
+  let start=0,last=0,drag=null,wheel=0;
+  function move(chart,value){
+   const next=Math.max(0,Math.min(last,Math.round(value)));
+   if(next===start)return;
+   start=next;
+   chart.setActiveElements([]);
+   chart.tooltip?.setActiveElements([],{x:0,y:0});
+   chart.update('none');
+  }
   return {id:'cycleWindow',
    beforeUpdate(chart){
-    const visible=Math.min(labels.length,Math.max(1,Math.floor((chart.width-76)/56)));
-    if(!visible)return;
-    const last=labels.length-visible;
-    if(count!==visible){
-     count=visible;
-     start=Math.min(start,last);
-     rail.hidden=!last;
-     rail.firstElementChild.style.width=(100*labels.length/count)+'%';
-     rail.scrollLeft=last?start*(rail.scrollWidth-rail.clientWidth)/last:0;
-    }
+    const count=Math.min(labels.length,Math.max(1,Math.floor((chart.width-76)/56)));
+    last=labels.length-count;
+    start=Math.min(start,last);
+    rail.hidden=!last;
+    rail.max=last;
+    rail.value=start;
+    rail.setAttribute('aria-valuetext',(start+1)+'–'+(start+count)+' of '+labels.length);
     chart.data.labels=labels.slice(start,start+count);
     chart.data.datasets.forEach((d,i)=>{
      d.data=series[i].data.slice(start,start+count);
      d.meta=series[i].meta.slice(start,start+count);
     });
-    rail.onscroll=()=>{
-     const range=rail.scrollWidth-rail.clientWidth;
-     const next=range>0?Math.max(0,Math.min(last,Math.round(rail.scrollLeft*last/range))):0;
-     if(next===start)return;
-     start=next;
-     chart.setActiveElements([]);
-     chart.tooltip?.setActiveElements([],{x:0,y:0});
-     chart.update('none');
+    rail.oninput=()=>move(chart,rail.valueAsNumber);
+    const canvas=chart.canvas;
+    canvas.style.touchAction=last?'pan-y pinch-zoom':'auto';
+    canvas.onpointerdown=e=>{
+     if(last&&e.isPrimary&&e.button===0){
+      drag={x:e.clientX,start,id:e.pointerId};
+      canvas.setPointerCapture(e.pointerId);
+     }
+    };
+    canvas.onpointermove=e=>{
+     if(drag?.id===e.pointerId)move(chart,drag.start+(drag.x-e.clientX)/56);
+    };
+    canvas.onlostpointercapture=canvas.onpointerup=canvas.onpointercancel=()=>{drag=null};
+    canvas.onwheel=rail.onwheel=e=>{
+     const dx=e.shiftKey&&!e.deltaX?e.deltaY:e.deltaX;
+     if(!last||!dx||(!e.shiftKey&&Math.abs(dx)<Math.abs(e.deltaY)))return;
+     e.preventDefault();
+     wheel+=dx*(e.deltaMode?56:1);
+     const steps=Math.trunc(wheel/56);
+     wheel-=steps*56;
+     if(steps)move(chart,start+steps);
     };
    },
-   beforeDestroy(){rail.onscroll=null},
+   beforeDestroy({canvas}){
+    rail.oninput=rail.onwheel=null;
+    canvas.onwheel=canvas.onpointerdown=canvas.onpointermove=canvas.onlostpointercapture=canvas.onpointerup=canvas.onpointercancel=null;
+   },
    tick(value){return start+Number(value)+1}
   };
  }
