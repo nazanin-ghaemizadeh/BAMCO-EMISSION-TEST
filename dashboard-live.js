@@ -8,8 +8,9 @@
  const CATEGORY_LIMITS={M1:{CO:1,THC:.1,NMHC:.068,NOx:.06},N1:{CO:2.27,THC:.16,NMHC:.108,NOx:.082}};
  const COLORS=['#206c56','#4f82a5','#d28743','#936db0','#c45d70','#329b94','#8c7b31','#60758a'];
  const FORECAST_COLOR='#d62828';
+ const cycleSpecs=[['p1','Urban','phase1Chart'],['p2','Extra Urban','phase2Chart'],['combined','Combined','combinedChart']];
  const PHASE_COLORS={p1:'#24866a',p2:'#397fb5',combined:'#d27a2c'};
- const state={chapter:1,rows:[],vehicles:new Set(),pendingVehicles:new Set(),from:'',to:'',pendingFrom:'',pendingTo:'',phasePollutant:'CO',trendPollutant:'CO',mileagePollutant:'CO',temperaturePollutant:'CO',ecuPollutant:'ALL',forecast:'linear',mileageForecast:'linear',temperatureForecast:'linear',gradeForecast:'linear',massForecast:'linear',temperatureEnvironmentPhase:'p1',humidityEnvironmentPhase:'p1',pressureEnvironmentPhase:'p1',temperatureEnvironmentForecast:'linear',humidityEnvironmentForecast:'linear',pressureEnvironmentForecast:'linear',loaded:false,preview:false};
+ const state={chapter:1,cycleView:'separate',rows:[],vehicles:new Set(),pendingVehicles:new Set(),from:'',to:'',pendingFrom:'',pendingTo:'',phasePollutant:'CO',trendPollutant:'CO',mileagePollutant:'CO',temperaturePollutant:'CO',ecuPollutant:'ALL',forecast:'linear',mileageForecast:'linear',temperatureForecast:'linear',gradeForecast:'linear',massForecast:'linear',temperatureEnvironmentPhase:'p1',humidityEnvironmentPhase:'p1',pressureEnvironmentPhase:'p1',temperatureEnvironmentForecast:'linear',humidityEnvironmentForecast:'linear',pressureEnvironmentForecast:'linear',loaded:false,preview:false};
  const charts=[];
  const $=id=>document.getElementById(id);
  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -128,7 +129,12 @@
    '<button type="button" role="tab" id="chapterTab'+n+'" aria-selected="'+(n===state.chapter)+'" aria-controls="reportChapter" tabindex="'+(n===state.chapter?0:-1)+'" data-chapter="'+n+'">'+chapterIcon(n)+chaptersUI[n][0]+'</button>').join('')+'</nav>';
   if(state.chapter===1)return nav+section(1,overviewCards(list));
   if(state.chapter===2){
-  const cycles='<article class="dashboard-card wide"><div class="dashboard-card-head"><div><h3>'+titles.cycles+'</h3></div><div class="dashboard-card-actions">'+pollutantSelect('phasePollutant',state.phasePollutant)+'</div></div><div class="dashboard-unit-grid">'+[['phase1Chart','Urban'],['phase2Chart','Extra Urban'],['combinedChart','Combined']].map(([id,label])=>'<div class="dashboard-unit-chart"><strong>'+esc(label)+'</strong><div class="chart-box"><canvas id="'+id+'"></canvas></div></div>').join('')+'</div></article>'; 
+  const grouped=state.cycleView==='grouped';
+  const selector='<label class="chart-control">View<select id="cycleView"><option value="separate" '+(!grouped?'selected':'')+'>Separate</option><option value="grouped" '+(grouped?'selected':'')+'>Grouped</option></select></label>';
+  const panels=grouped
+   ? '<div style="overflow-x:auto;min-width:0;padding:3px"><div class="dashboard-unit-chart" style="min-width:'+Math.max(300,list.length*24+75)+'px"><div class="chart-box"><canvas id="groupedCycles"></canvas></div></div></div>'
+   : cycleSpecs.map(([phase,label,id])=>'<div class="dashboard-unit-chart"><strong>'+label+'</strong><div class="chart-box"><canvas id="'+id+'"></canvas></div></div>').join('');
+  const cycles='<article class="dashboard-card wide"><div class="dashboard-card-head"><div><h3>'+titles.cycles+'</h3></div><div class="dashboard-card-actions">'+selector+pollutantSelect('phasePollutant',state.phasePollutant)+'</div></div><div class="dashboard-unit-grid">'+panels+'</div></article>';
   return nav+section(2,'<div class="dashboard-grid">'+heatmapHTML(list)+cycles+'</div>');
   }
   if(state.chapter===3)return nav+section(3,card(3,titles.mass,'','co2Mass',regressionSelect('massForecastMethod',state.massForecast),true)+gradeCharts(list));
@@ -191,9 +197,10 @@
    if(!chapter){chapter={number,title:chaptersUI[number][1],groups:[]};chapters.push(chapter)}
    for(const group of groups)chapter.groups.push({...group,subtitle:titles[key]||titles['stage'+group.title.at(-1)]});
   }
-  if(single)add(2,'cycles',ALL.map(p=>({title:p,plots:[
-   ['p1','Urban'],['p2','Extra Urban'],['combined','Combined']
-  ].map(([phase,label])=>({label,run:(r,list)=>r.thinBars('cycle',list,p,phase,label)}))})));
+  if(single)add(2,'cycles',ALL.flatMap(p=>[
+   {title:p,plots:cycleSpecs.map(([phase,label])=>({label,run:(r,list)=>r.thinBars('cycle',list,p,phase,label)}))},
+   {title:p+'   /   Grouped',plots:[{label:'Grouped cycles',run:(r,list)=>r.thinBars('cycle',list,p,'grouped')}]}
+  ]));
   add(3,'mass',[{title:'CO₂ per kg',plots:versions(m=>({
    options:{massForecast:m},run:(r,list)=>r.drawMass(r.chronological(list))
   }))}]);
@@ -583,7 +590,7 @@
   sync();
   $('dfFrom').oninput=e=>{state.pendingFrom=e.target.value.trim()};$('dfTo').oninput=e=>{state.pendingTo=e.target.value.trim()};
   $('resetDashboardFilters').onclick=()=>{state.chapter=1;state.vehicles.clear();state.pendingVehicles.clear();state.from='';state.to='';state.pendingFrom='';state.pendingTo='';render()};
-  const controls={phasePollutant:'phasePollutant',trendPollutant:'trendPollutant',mileagePollutant:'mileagePollutant',temperaturePollutant:'temperaturePollutant',ecuPollutant:'ecuPollutant',forecastMethod:'forecast',mileageForecastMethod:'mileageForecast',temperatureForecastMethod:'temperatureForecast',gradeForecastMethod:'gradeForecast',massForecastMethod:'massForecast',...Object.fromEntries(['temperatureEnvironment','humidityEnvironment','pressureEnvironment'].flatMap(id=>[[id+'Pollutant',id+'Pollutant'],[id+'Phase',id+'Phase'],[id+'Forecast',id+'Forecast']]))};
+  const controls={cycleView:'cycleView',phasePollutant:'phasePollutant',trendPollutant:'trendPollutant',mileagePollutant:'mileagePollutant',temperaturePollutant:'temperaturePollutant',ecuPollutant:'ecuPollutant',forecastMethod:'forecast',mileageForecastMethod:'mileageForecast',temperatureForecastMethod:'temperatureForecast',gradeForecastMethod:'gradeForecast',massForecastMethod:'massForecast',...Object.fromEntries(['temperatureEnvironment','humidityEnvironment','pressureEnvironment'].flatMap(id=>[[id+'Pollutant',id+'Pollutant'],[id+'Phase',id+'Phase'],[id+'Forecast',id+'Forecast']]))};
   for(const [id,key] of Object.entries(controls)){if($(id))$(id).onchange=e=>{const top=window.scrollY;state[key]=e.target.value;render();requestAnimationFrame(()=>{$(id)?.focus({preventScroll:true});window.scrollTo(0,top)})}}
  }
  function draw(list){chartRenderer(state).draw(list)}
@@ -606,9 +613,9 @@
   const valid=datasets.some(d=>Array.isArray(d.data)&&d.data.some(v=>v!=null&&(typeof v!=='object'||(v.x!=null&&v.y!=null))));if(!valid)return emptyCanvas(id);
   if(!window.Chart)return emptyCanvas(id,'Chart library failed to load; please refresh.');
   const scales=extra.scales||{x:{grid:{display:false}},y:{beginAtZero:extra.beginAtZero!==false,title:{display:true,text:unit},grid:{color:'#e7eeea'}}};
-  if(type!=='scatter'){scales.x??={};scales.x.ticks={...scales.x.ticks,display:false}}
+  if(type!=='scatter'&&!extra.showTicks){scales.x??={};scales.x.ticks={...scales.x.ticks,display:false}}
   const font={family:'Times New Roman',size:12};for(const axis of Object.values(scales)){if(!axis||typeof axis!=='object')continue;axis.ticks={...axis.ticks,font:{...font,...axis.ticks?.font}};axis.title={...(axis.title||{}),font}}
-  const config={type,data:{labels,datasets:datasets.map((d,i)=>({borderWidth:2,tension:.22,pointRadius:type==='scatter'?4:3,backgroundColor:d.backgroundColor||COLORS[i%COLORS.length],borderColor:d.borderColor||COLORS[i%COLORS.length],...d}))},options:{responsive:true,maintainAspectRatio:false,animation:false,devicePixelRatio:Math.min(window.devicePixelRatio||1,1.5),events:['click'],interaction:{mode:'nearest',intersect:true},plugins:{legend:{onClick:()=>{},display:extra.showLegend!==false,position:'bottom',labels:{usePointStyle:true,boxWidth:8,font}},tooltip:{filter:item=>!item.dataset.regression,backgroundColor:'#173b38',padding:11,cornerRadius:8,titleFont:font,bodyFont:font,callbacks:{
+  const config={type,data:{labels,datasets:datasets.map((d,i)=>({borderWidth:2,tension:.22,pointRadius:type==='scatter'?4:3,backgroundColor:d.backgroundColor||COLORS[i%COLORS.length],borderColor:d.borderColor||COLORS[i%COLORS.length],...d}))},options:{responsive:true,maintainAspectRatio:false,animation:false,devicePixelRatio:Math.min(window.devicePixelRatio||1,1.5),events:extra.showTicks?['mousemove','mouseout','click','touchstart']:['click'],interaction:extra.showTicks?{mode:'index',axis:'x',intersect:false}:{mode:'nearest',intersect:true},plugins:{legend:{onClick:()=>{},display:extra.showLegend!==false,position:'bottom',labels:{usePointStyle:true,boxWidth:8,font}},tooltip:{filter:item=>!item.dataset.regression,backgroundColor:'#173b38',padding:11,cornerRadius:8,titleFont:font,bodyFont:font,callbacks:{
    title(items){const item=items[0];return item?.dataset.meta?.[item.dataIndex]?.id||item?.label||''},
    label(c){
     const meta=c.dataset.meta?.[c.dataIndex],lines=[c.dataset.label+': '+(id.startsWith('gradeChart')&&state.vehicles.size>1?[...EmissionGrades.grades,'Above G+'][c.parsed.y]:fmt(c.parsed.y,5))+(unit?' '+unit:'')];
@@ -626,9 +633,24 @@
  }
  function meta(r,p){return {id:r.id,date:r.date,vehicle:r.model,category:r.category,pollutant:p,limit:p?limitValue(r,p):null}}
  function thinBars(id,list,p,phase,label){
-  const values=list.map(r=>phaseValue(r,p,phase)),limits=list.map(r=>limitValue(r,p)),max=Math.max(0,...values.filter(v=>v!=null),...limits.filter(v=>v!=null));
-  const comparing=state.vehicles.size>1,datasets=(comparing?[...state.vehicles]:[label]).map((vehicle,i)=>({label:vehicle,data:list.map((r,j)=>!comparing||r.model===vehicle?values[j]:null),backgroundColor:comparing?COLORS[i%COLORS.length]:PHASE_COLORS[phase],borderColor:comparing?COLORS[i%COLORS.length]:PHASE_COLORS[phase],borderWidth:1,maxBarThickness:12,categoryPercentage:.58,barPercentage:.7,meta:list.map(r=>meta(r,p))}));
-  return make(id,'bar',list.map(r=>r.id),datasets,UNIT[p],{showLegend:comparing,plugins:[limitLines(list.map((r,i)=>({value:limits[i],category:r.category})),UNIT[p])],scales:{x:{grid:{display:false}},y:{beginAtZero:true,suggestedMax:max?max*1.18:undefined,title:{display:true,text:UNIT[p]},grid:{color:'#e7eeea'}}},options:{layout:{padding:{top:12,bottom:8}}}})
+  const grouped=phase==='grouped';
+  const limits=list.map(r=>limitValue(r,p));
+  const datasets=(grouped?cycleSpecs:[[phase,label]]).map(([key,title])=>({
+   label:title,data:list.map(r=>phaseValue(r,p,key)),meta:list.map(r=>meta(r,p)),
+   backgroundColor:PHASE_COLORS[key],borderColor:PHASE_COLORS[key],borderWidth:1,
+   maxBarThickness:grouped?24:12,categoryPercentage:grouped ? .82:.58,barPercentage:grouped ? .93:.7
+  }));
+  const max=Math.max(0,...datasets.flatMap(d=>d.data.filter(v=>v!=null)),...limits.filter(v=>v!=null));
+  const x={grid:{display:false}};
+  if(grouped){
+   x.title={display:true,text:'Test position in the compliance table'};
+   x.ticks={autoSkip:true,maxRotation:0,callback:value=>Number(value)+1};
+  }
+  return make(id,'bar',list.map(r=>r.id),datasets,UNIT[p],{
+   showLegend:grouped,showTicks:grouped,plugins:[limitLines(list.map((r,i)=>({value:limits[i],category:r.category})),UNIT[p])],
+   scales:{x,y:{beginAtZero:true,suggestedMax:max?max*1.18:undefined,title:{display:true,text:grouped?p+' ('+UNIT[p]+')':UNIT[p]},grid:{color:'#e7eeea'}}},
+   options:{layout:{padding:{top:12,bottom:8}}}
+  });
  }
  function average(values){const a=values.filter(v=>v!=null);return a.length?a.reduce((s,v)=>s+v,0)/a.length:null}
  function chronological(list){return list.slice().sort((a,b)=>a.date.localeCompare(b.date,'en')||a.id.localeCompare(b.id,'en'))}
@@ -745,7 +767,11 @@
  function draw(list){
   clearCharts();
   if(state.chapter===1)return;
-  if(state.chapter===2){thinBars('phase1Chart',list,state.phasePollutant,'p1','Urban');thinBars('phase2Chart',list,state.phasePollutant,'p2','Extra Urban');thinBars('combinedChart',list,state.phasePollutant,'combined','Combined');return}
+  if(state.chapter===2){
+   if(state.cycleView==='grouped')thinBars('groupedCycles',list,state.phasePollutant,'grouped');
+   else for(const [key,label,id] of cycleSpecs)thinBars(id,list,state.phasePollutant,key,label);
+   return;
+  }
   const dateSorted=chronological(list),vehicleNames=[...new Set(dateSorted.map(r=>r.model))];
   if(state.chapter===3){drawMass(dateSorted);drawGrades(list);return}
   if(state.chapter===5){drawTrend(list);return}
