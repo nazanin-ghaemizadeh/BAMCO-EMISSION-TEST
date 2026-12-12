@@ -10,7 +10,7 @@
  const FORECAST_COLOR='#d62828';
  const cycleSpecs=[['p1','Urban'],['p2','Extra Urban'],['combined','Combined']];
  const PHASE_COLORS={p1:'#24866a',p2:'#397fb5',combined:'#d27a2c'};
- const state={chapter:1,matrixPollutant:"ALL",rows:[],vehicles:new Set(),pendingVehicles:new Set(),from:'',to:'',pendingFrom:'',pendingTo:'',phasePollutant:'CO',trendPollutant:'CO',mileagePollutant:'CO',temperaturePollutant:'CO',ecuPollutant:'ALL',forecast:'linear',mileageForecast:'linear',temperatureForecast:'linear',gradeForecast:'linear',massForecast:'linear',temperatureEnvironmentPhase:'p1',humidityEnvironmentPhase:'p1',pressureEnvironmentPhase:'p1',temperatureEnvironmentForecast:'linear',humidityEnvironmentForecast:'linear',pressureEnvironmentForecast:'linear',loaded:false,preview:false};
+ const state={chapter:1,matrixPollutant:"CO",rows:[],vehicles:new Set(),pendingVehicles:new Set(),from:'',to:'',pendingFrom:'',pendingTo:'',phasePollutant:'CO',trendPollutant:'CO',mileagePollutant:'CO',temperaturePollutant:'CO',ecuPollutant:'ALL',forecast:'linear',mileageForecast:'linear',temperatureForecast:'linear',gradeForecast:'linear',massForecast:'linear',temperatureEnvironmentPhase:'p1',humidityEnvironmentPhase:'p1',pressureEnvironmentPhase:'p1',temperatureEnvironmentForecast:'linear',humidityEnvironmentForecast:'linear',pressureEnvironmentForecast:'linear',loaded:false,preview:false};
  const charts=[];
  const $=id=>document.getElementById(id);
  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -385,12 +385,10 @@
    const left=112,right=width-20,top=44,bottom=height-18;
    const w=(right-left)/labels.length,h=(bottom-top)/labels.length;
    function cellColors(r){
-    if(r==null)return ['#f1f3f2','#65736d'];
-    // Interpolate from white at zero to saturated red or green at the extremes.
-    const rgb=(r<0?[215,0,0]:[0,128,20]).map(c=>Math.round(255+(c-255)*Math.abs(r)));
-    const [red,green,blue]=rgb.map(c=>c<=10?c/3294.6:((c/255+.055)/1.055)**2.4);
-    const luminance=.2126*red+.7152*green+.0722*blue;
-    return ['rgb('+rgb.join(',')+')',luminance<.18?'#fff':'#111'];
+    if(r==null)return ['#f2f4f3','#81918b'];
+    const target=r<0?[176,88,14]:[0,82,72],p=Math.abs(r);
+    const rgb=[246,248,246].map((c,k)=>Math.round(c+(target[k]-c)*p));
+    return ['rgb('+rgb.join(',')+')',r>.57||r<-.76?'white':ink];
    }
    labels.forEach((label,i)=>{
     text(label,left+(i+.5)*w,top-18,14,i<gasCount?teal:ink,true,'center',w-5);
@@ -551,14 +549,60 @@
   }
   return chapters.sort((a,b)=>a.number-b.number);
  }
+ let exporting=false;
+ function mobileReport(){
+  return !!(window.matchMedia?.('(pointer: coarse), (max-width: 760px)').matches||
+   /Android|iPhone|iPad|iPod/i.test(window.navigator?.userAgent||'')||window.navigator?.maxTouchPoints>1);
+ }
+ function deliverReport(blob,filename,mobile){
+  const download=document.createElement('a'),url=URL.createObjectURL(blob);
+  download.href=url;download.download=filename;
+  const release=()=>setTimeout(()=>URL.revokeObjectURL(url),60000);
+  if(!mobile){
+   document.body.append(download);download.click();download.remove();release();return;
+  }
+  // The export can outlast the initial tap. Keep real links available for a fresh tap.
+  const panel=document.createElement('dialog');
+  panel.id='reportReady';panel.setAttribute('aria-labelledby','reportReadyTitle');
+  panel.innerHTML='<h3 id="reportReadyTitle">PDF ready</h3><p></p><div></div><form method="dialog"><button>Close</button></form>';
+  const actions=panel.querySelector('div'),detail=panel.querySelector('p');
+  detail.textContent=filename+' · '+(blob.size/1048576).toFixed(1)+' MB';
+  download.textContent='Download PDF';download.className='btn primary';
+  const open=document.createElement('a');
+  open.href=url;open.target='_blank';open.rel='noopener';open.className='btn';open.textContent='Open PDF';
+  actions.append(download,open);
+  if(navigator.share&&navigator.canShare&&window.File){
+   try{
+    const files=[new File([blob],filename,{type:'application/pdf'})];
+    if(navigator.canShare({files})){
+     const share=document.createElement('button');
+     share.type='button';share.className='btn';share.textContent='Share / Save';
+     share.onclick=async()=>{
+      try{await navigator.share({files})}
+      catch(e){if(e.name!=='AbortError')detail.textContent='Sharing unavailable. Use Download PDF or Open PDF.'}
+     };
+     actions.append(share);
+    }
+   }catch(e){/* Direct links remain available if file sharing is unsupported. */}
+  }
+  panel.onclose=()=>{panel.remove();release()};
+  document.body.append(panel);
+  if(panel.showModal)panel.showModal();
+  else{
+   panel.setAttribute('open','');
+   panel.querySelector('form').onsubmit=e=>{e.preventDefault();panel.onclose()};
+  }
+ }
  async function exportResults(list,progress=()=>{}){
   if(!window.Chart)throw Error('Chart library unavailable. Please reload.');
   const contents=[{number:1,title:chaptersUI[1][1],page:2}];
   const root=$('dashboardPanel'),models=[...state.vehicles],single=models.length===1;
   const pages=[null],sheet=document.createElement('canvas'),W=1414,H=1000;
-  sheet.width=W*2;sheet.height=H*2;
+  const mobile=mobileReport(),scale=mobile?1.25:2;
+  sheet.width=Math.round(W*scale);sheet.height=Math.round(H*scale);
   const ctx=sheet.getContext('2d',{alpha:false});
-  ctx.scale(2,2);
+  if(!ctx)throw Error('Insufficient memory for the report. Try a shorter date range.');
+  ctx.scale(sheet.width/W,sheet.height/H);
   const ink='#183c40',green='#136b54',muted='#526c70',pale='#edf5f2',red='#a6343e';
   const date=new Date().toLocaleDateString('en-CA');
   const dates=list.map(r=>r.date).filter(Boolean).sort();
@@ -611,7 +655,7 @@
     write('PAGE   '+pad(index+1),1364,978,16,green,true,160,'right');
    }
    pages[index]=await new Promise((resolve,reject)=>sheet.toBlob(
-    blob=>blob&&blob.type==='image/jpeg'?resolve(blob):reject(Error('Could not encode report page.')),'image/jpeg',.91));
+    blob=>blob&&blob.type==='image/jpeg'?resolve(blob):reject(Error('Could not encode report page.')),'image/jpeg',mobile ? .86 : .91));
   }
   const status=r=>window.EmissionRegisterMath?.result(r)||'Not assessed';
   const count=rows=>{
@@ -808,7 +852,7 @@
       {
        target.width=1030;target.height=h;
        const config=frame.config;
-       Object.assign(config.options,{responsive:false,animation:false,events:[],devicePixelRatio:2});
+       Object.assign(config.options,{responsive:false,animation:false,events:[],devicePixelRatio:scale});
        const copy=new Chart(target,config);
        try{ctx.drawImage(target,334,top+3,1030,h)}finally{copy.destroy()}
       }
@@ -870,10 +914,8 @@
   await finish(0);
   const blob=reportPDF(pages,sheet.width,sheet.height,contents);
   sheet.width=sheet.height=1;
-  const link=document.createElement('a');link.href=URL.createObjectURL(blob);
-  link.download='BAMCO_Emission_'+(single?models[0]:'Comparison').replace(/[^\p{L}\d_-]+/gu,'_')+'_'+date.replaceAll('/','-')+'.pdf';
-  document.body.append(link);link.click();link.remove();
-  setTimeout(()=>URL.revokeObjectURL(link.href),60000);
+  const filename='BAMCO_Emission_'+(single?models[0]:'Comparison').replace(/[^\p{L}\d_-]+/gu,'_')+'_'+date.replaceAll('/','-')+'.pdf';
+  deliverReport(blob,filename,mobile);
  }
  function render(){
   const root=$('dashboardPanel');if(!root)return;clearCharts();const list=filtered();
@@ -883,13 +925,22 @@
   bind();if(list.length){const first=root.querySelector('.report-section');requestAnimationFrame(()=>{if(first?.isConnected){
    draw(list);
    const button=$('exportResultsPDF');
-   button.disabled=false;
-   button.onclick=()=>{
-    button.disabled=true;button.textContent='Preparing…';
-    requestAnimationFrame(async ()=>{
-     try{await exportResults(list,n=>{button.textContent='PDF '+n+'%'})}catch(error){console.error(error);alert('PDF export failed. '+error.message)}
-     finally{button.disabled=false;button.textContent='Export PDF'}
-    });
+   button.disabled=exporting;
+   if(exporting)button.textContent='Preparing…';
+   button.onclick=async()=>{
+    if(exporting)return;
+    exporting=true;button.disabled=true;button.textContent='Preparing…';
+    try{
+     await exportResults(list,n=>{
+      const current=$('exportResultsPDF');
+      if(current)current.textContent='PDF '+n+'%';
+     });
+    }catch(error){console.error(error);alert('PDF export failed. '+error.message)}
+    finally{
+     exporting=false;
+     const current=$('exportResultsPDF');
+     if(current){current.disabled=false;current.textContent='Export PDF'}
+    }
    };
   }})};rendered=true;
  }
