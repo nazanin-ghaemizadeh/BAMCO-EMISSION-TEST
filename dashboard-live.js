@@ -10,7 +10,7 @@
  const FORECAST_COLOR='#d62828';
  const cycleSpecs=[['p1','Urban'],['p2','Extra Urban'],['combined','Combined']];
  const PHASE_COLORS={p1:'#24866a',p2:'#397fb5',combined:'#d27a2c'};
- const state={chapter:1,rows:[],vehicles:new Set(),pendingVehicles:new Set(),from:'',to:'',pendingFrom:'',pendingTo:'',phasePollutant:'CO',trendPollutant:'CO',mileagePollutant:'CO',temperaturePollutant:'CO',ecuPollutant:'ALL',forecast:'linear',mileageForecast:'linear',temperatureForecast:'linear',gradeForecast:'linear',massForecast:'linear',temperatureEnvironmentPhase:'p1',humidityEnvironmentPhase:'p1',pressureEnvironmentPhase:'p1',temperatureEnvironmentForecast:'linear',humidityEnvironmentForecast:'linear',pressureEnvironmentForecast:'linear',loaded:false,preview:false};
+ const state={chapter:1,matrixPollutant:"ALL",rows:[],vehicles:new Set(),pendingVehicles:new Set(),from:'',to:'',pendingFrom:'',pendingTo:'',phasePollutant:'CO',trendPollutant:'CO',mileagePollutant:'CO',temperaturePollutant:'CO',ecuPollutant:'ALL',forecast:'linear',mileageForecast:'linear',temperatureForecast:'linear',gradeForecast:'linear',massForecast:'linear',temperatureEnvironmentPhase:'p1',humidityEnvironmentPhase:'p1',pressureEnvironmentPhase:'p1',temperatureEnvironmentForecast:'linear',humidityEnvironmentForecast:'linear',pressureEnvironmentForecast:'linear',loaded:false,preview:false};
  const charts=[];
  const $=id=>document.getElementById(id);
  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -130,12 +130,257 @@
   ['Forecasting','Emission Trends & Forecasting','M3 3v18h18 M6 16l5-6 4 3 7-9 M16 4h6v6']
  ];
  const titles={
+  shares:'CO₂ Grade Distribution',pareto:'Pareto Chart of Emission Limit Exceedances',matrix:'Emission Correlation Matrix',
   limits:'Emission Compliance & Deviation from Legal Limits',cycles:'Emission Results by Driving Cycle',
   mass:'Mass-Normalized CO₂ Emissions',stage1:'CO₂ Emission Grades – Stage 1',stage2:'CO₂ Emission Grades – Stage 2',
   mileage:'Vehicle Mileage vs Emissions',mean:'Mean Ambient Temperature vs Emissions',
   temperature:'Ambient Temperature vs Emissions by Cycle',humidity:'Absolute Humidity vs Emissions by Cycle',
   pressure:'Barometric Pressure vs Emissions by Cycle',trend:'Emission Trend & Next-Test Forecast'
  };
+ // The dashboard and the PDF share both the data and the drawing code.
+ const percent=x=>fmt(x,1)+'%';
+ function gradeShares(list,vehicles,multi=vehicles.length>1){
+  const grades=[...EmissionGrades.grades,'Above G+'];
+  const colors=[...EmissionGrades.colors,'#511939'];
+  const rows=[];
+  for(const stage of [1,2])for(const vehicle of vehicles){
+   const records=list.filter(r=>r.model===vehicle);
+   const counts=grades.map(()=>0);
+   for(const r of records){
+    // Use this test's recorded limits, not the latest vehicle or forecast limits.
+    const grade=EmissionGrades.evaluate(r,stage).grade;
+    const i=grades.indexOf(grade);
+    if(i>=0)counts[i]++;
+   }
+   const total=counts.reduce((sum,n)=>sum+n,0);
+   if(total)rows.push({stage,vehicle,counts,total,tests:records.length});
+  }
+  if(!rows.length)return null;
+  if(!rows.some(r=>r.counts.at(-1))){grades.pop();colors.pop();rows.forEach(r=>r.counts.pop())}
+  for(const row of rows){
+   row.name=(multi?row.vehicle+'  ·  ':'')+'Stage '+row.stage;
+   row.shares=row.counts.map(n=>100*n/row.total);
+  }
+  return {kind:'shares',rows,grades,colors,multi};
+ }
+ function exceedancePareto(list){
+  const affected=new Set();
+  const bars=ALL.map(p=>{
+   let count=0,assessed=0;
+   list.forEach((r,i)=>{
+    const limit=limitValue(r,p),actual=phaseValue(r,p);
+    if(!(limit>0)||actual==null)return;
+    assessed++;
+    if(actual>limit){count++;affected.add(i)}
+   });
+   return {name:p,count,assessed};
+  }).filter(b=>b.assessed).sort((a,b)=>b.count-a.count);
+  if(!bars.length)return null;
+  const total=bars.reduce((sum,b)=>sum+b.count,0);
+  let running=0;
+  for(const b of bars){running+=b.count;b.cumulative=total?100*running/total:null}
+  return {kind:'pareto',bars,total,affected:affected.size};
+ }
+ function correlations(list,selection){
+  const gases=(selection==='ALL'?ALL:[selection]).map(p=>({
+   label:p,values:list.map(r=>phaseValue(r,p))
+  })).filter(v=>v.values.some(Number.isFinite));
+  if(!gases.length)return null;
+  const columns=gases.concat([['Mileage','mileage'],['Temp.','temperature'],['Humidity','humidity'],['Pressure','pressure']]
+   .map(([label,key])=>({label,values:list.map(r=>r[key])})));
+  const cells=columns.map(()=>[]);
+  let usable=false;
+  for(let i=0;i<columns.length;i++)for(let j=i;j<columns.length;j++){
+   const pairs=[];
+   for(let k=0;k<list.length;k++){
+    const x=columns[i].values[k],y=columns[j].values[k];
+    if(Number.isFinite(x)&&Number.isFinite(y))pairs.push({x,y});
+   }
+   const {r,p}=pairs.length>=3?EmissionRegression.analyze(pairs,'linear'):{};
+   const valid=Number.isFinite(r);
+   if(i<gases.length&&i!==j&&valid)usable=true;
+   const cell={n:pairs.length,r:valid?r:null,mark:i===j||!valid||!Number.isFinite(p)?'':p<.05?'✓':'✕'};
+   cells[i][j]=cells[j][i]=cell;
+  }
+  if(!usable)return null;
+  return {kind:'matrix',labels:columns.map(c=>c.label),cells,gasCount:gases.length,selection};
+ }
+ function matrixControls(){
+  return '<label class="chart-control">Pollutant<select id="matrixPollutant">'+['ALL',...ALL].map(p=>
+   '<option value="'+p+'" '+(state.matrixPollutant===p?'selected':'')+'>'+(p==='ALL'?'All pollutants':p)+'</option>').join('')+'</select></label>';
+ }
+ function insightCard(key){
+  return '<article class="dashboard-card wide"><div class="dashboard-card-head"><h3>'+titles[key]+'</h3>'+
+   (key==='matrix'?'<div class="dashboard-card-actions">'+matrixControls()+'</div>':'')+
+   '</div><div class="insight-frame"><canvas role="img" aria-label="'+titles[key]+'" id="insight-'+key+'"></canvas></div></article>';
+ }
+ function showInsight(key,data){
+  const id='insight-'+key,canvas=$(id),box=canvas.parentElement;
+  if(!data){
+   box.innerHTML='<div class="insight-empty">'+({
+    shares:'No tests have both a valid CO₂ result and recorded grade limits.',
+    pareto:'No combined results with an applicable emission limit.',
+    matrix:'No correlation available. At least three paired results with variation in both variables are required.'
+   })[key]+'</div>';
+   return;
+  }
+  const details=data.kind==='shares'?data.rows.map(row=>row.name+' ('+row.total+' graded) '+data.grades.map((g,i)=>g+' '+percent(row.shares[i])).join(', ')):
+   data.kind==='pareto'?data.bars.map(b=>b.name+' '+b.count+' of '+b.assessed+' above limit'+(b.cumulative==null?'':', cumulative '+percent(b.cumulative))):
+   data.cells.flatMap((row,i)=>row.slice(i+1).map(({r,mark,n},j)=>data.labels[i]+' and '+data.labels[i+j+1]+(r==null?' unavailable':' r = '+r.toFixed(2)+', '+n+' observations, '+(mark==='✓'?'significant':'not significant'))));
+  canvas.setAttribute('aria-label',titles[key]+'. '+details.join('. '));
+  const minWidth=key==='matrix'?Math.max(640,116+data.labels.length*76):key==='shares'?800:600;
+  const height=key==='matrix'?148+data.labels.length*44:key==='shares'?148+data.rows.length*106:392;
+  let previous=0;
+  function paint(){
+   const width=Math.max(minWidth,box.clientWidth-2);
+   if(previous===width)return;
+   previous=width;
+   const ratio=Math.min(2,Math.max(1.5,window.devicePixelRatio||1));
+   canvas.width=Math.round(width*ratio);canvas.height=Math.round(height*ratio);
+   canvas.style.width=width+'px';canvas.style.height=height+'px';
+   const ctx=canvas.getContext('2d');
+   ctx.scale(ratio,ratio);
+   paintInsight(ctx,data,width,height,false);
+  }
+  paint();
+  if(window.ResizeObserver){
+   const observer=new ResizeObserver(paint);
+   observer.observe(box);charts.push({destroy:()=>observer.disconnect()});
+  }
+ }
+ function paintInsight(ctx,data,width,height,print){
+  ctx.save();
+  const ink='#163d3c',muted='#516c6a',light='#e1ebe7',teal='#16765f';
+  const unit=print?1.18:1;
+  const text=(s,x,y,sz=14,color=ink,bold=false,align='center',max=width)=>{
+   ctx.font=(bold?'bold ':'')+(sz*unit)+'px '+(print?'Arial, sans-serif':'"Times New Roman", serif');
+   ctx.textAlign=align;ctx.textBaseline='middle';ctx.fillStyle=color;
+   ctx.fillText(String(s),x,y,max);
+  };
+  const rect=(x,y,w,h,color,r=0)=>{
+   ctx.fillStyle=color;
+   if(!r||!ctx.roundRect){ctx.fillRect(x,y,w,h);return}
+   ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill();
+  };
+  const line=(x,y,x2,y2,c=light,w=1)=>{
+   ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x2,y2);ctx.strokeStyle=c;ctx.lineWidth=w;ctx.stroke();
+  };
+  const dot=(x,y,color,r=5)=>{ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fillStyle=color;ctx.fill()};
+  if(data.kind==='shares'){
+   const {rows,grades,colors,multi}=data;
+   const left=multi?Math.min(255,width*.23):145,right=width-29,w=right-left;
+   const top=48,bottom=height*.56,step=(bottom-top)/rows.length;
+   text('Share of graded tests',20,24,14,muted,true,'left');
+   for(let j=0;j<=5;j++){
+    const x=left+j*w/5;
+    line(x,top,x,bottom);text(j*20+'%',x,bottom+17,13,muted);
+   }
+   rows.forEach((row,i)=>{
+    const cy=top+(i+.5)*step,h=Math.min(print?62:46,step*.65);
+    text(row.name,20,cy-9,15,ink,true,'left',left-32);
+    text(row.total+' of '+row.tests+' graded',20,cy+11,13,muted,false,'left',left-32);
+    let offset=0;
+    row.shares.forEach((share,j)=>{
+     if(!share)return;
+     const x=left+offset*w/100,size=w*share/100;
+     rect(x,cy-h/2,size,h,colors[j]);
+     if(offset)line(x,cy-h/2,x,cy+h/2,'#ffffffaa');
+     const color=[2,3,4].includes(j)?'#132f29':'#ffffff';
+     if(size>44*unit)text((size>(j===8?103:69)*unit?grades[j]+'  ':'')+percent(share),x+size/2,cy,14,color,true,'center',size-6);
+     offset+=share;
+    });
+   });
+   const tableTop=bottom+40,cw=w/grades.length,rh=(height-tableTop-15)/(rows.length+1);
+   rect(12,tableTop,width-24,rh,'#eef5f2',6);
+   text('Grade',22,tableTop+rh/2,14,ink,true,'left');
+   grades.forEach((g,j)=>{
+    const center=left+(j+.5)*cw,cy=tableTop+rh/2;
+    dot(center-(j===8?cw*.37:16),cy,colors[j],5);
+    text(g,center+5,cy,14,ink,true,'center',cw-22);
+   });
+   rows.forEach((row,i)=>{
+    const cy=tableTop+(i+1.5)*rh;
+    text(row.name,22,cy,14,ink,true,'left',left-30);
+    row.shares.forEach((share,j)=>text(percent(share),left+(j+.5)*cw,cy,14,share?ink:'#79908b',share>0,'center',cw-6));
+    if(i<rows.length-1)line(16,cy+rh/2,width-16,cy+rh/2);
+   });
+  }else if(data.kind==='pareto'){
+   const {bars,total,affected}=data;
+   const palette=['#c44349','#df882a','#377ea1','#19816a','#705997','#b05376','#998348','#488289'];
+   const left=55,right=width-65,top=103,bottom=height-65,step=(right-left)/bars.length;
+   const interval=Math.max(1,Math.ceil(bars[0].count/5)),max=interval*5;
+   text(total+' exceedance'+(total===1?'':'s')+' across '+affected+' test'+(affected===1?'':'s'),22,24,17,ink,true,'left');
+   text('Combined results',width-22,24,14,muted,false,'right');
+   text('Exceedances',left,53,14,muted,true,'left');
+   if(total)text('Cumulative share',right,53,14,ink,true,'right');
+   for(let j=0;j<=5;j++){
+    const y=bottom-j*(bottom-top)/5;
+    line(left,y,right,y);
+    text(interval*j,left-12,y,13,muted,false,'right',42);
+    if(total)text(20*j+'%',right+10,y,13,muted,false,'left');
+   }
+   const points=[];
+   bars.forEach((b,i)=>{
+    const x=left+step*(i+.5),w=Math.min(124,step*.5),h=b.count*(bottom-top)/max;
+    if(h)rect(x-w/2,bottom-h,w,h,palette[i],Math.min(h/2,5));
+    const labelInside=h>40;
+    text(b.count,x,bottom-(labelInside?17:h+14),16,labelInside?'#fff':ink,true);
+    text(b.name,x,bottom+18,15,ink,true);
+    text(b.assessed+' assessed',x,bottom+40,12,muted,false,'center',step-4);
+    if(total)points.push([x,bottom-(bottom-top)*b.cumulative/100,percent(b.cumulative)]);
+   });
+   points.forEach(([x,y],i)=>{if(i)line(points[i-1][0],points[i-1][1],x,y,ink,2.4)});
+   points.forEach(([x,y,label])=>{
+    dot(x,y,'white',7);dot(x,y,ink,4.7);
+    const w=Math.min(64*unit,step-4);
+    rect(x-w/2,y-31,w,21,'#e6f1ef',5);
+    text(label,x,y-20,13,ink,true,'center',w-5);
+   });
+  }else{
+   const {labels,cells,gasCount}=data;
+   const symbol=(mark,x,y,color)=>{
+    if(mark==='✓'){
+     line(x-4,y,x-1,y+3,color,1.8);
+     line(x-1,y+3,x+5,y-4,color,1.8);
+    }else{
+     line(x-3.5,y-3.5,x+3.5,y+3.5,color,1.7);
+     line(x-3.5,y+3.5,x+3.5,y-3.5,color,1.7);
+    }
+   };
+   const left=112,right=width-20,top=75,bottom=height-71;
+   const w=(right-left)/labels.length,h=(bottom-top)/labels.length;
+   const fill=r=>{
+    if(r==null)return '#f2f4f3';
+    const target=r<0?[176,88,14]:[0,82,72],p=Math.abs(r);
+    return 'rgb('+[246,248,246].map((c,k)=>Math.round(c+(target[k]-c)*p)).join(',')+')';
+   };
+   text('Pearson r',20,22,16,ink,true,'left');
+   text('Combined emissions  ·  Mileage  ·  Mean test conditions',width-20,22,14,muted,false,'right',width-146);
+   labels.forEach((label,i)=>{
+    text(label,left+(i+.5)*w,top-18,14,i<gasCount?teal:ink,true,'center',w-5);
+    text(label,left-12,top+(i+.5)*h,14,i<gasCount?teal:ink,true,'right',left-18);
+    cells[i].forEach(({r,mark},j)=>{
+     const x=left+w*j,y=top+h*i;
+     rect(x+1,y+1,w-2,h-2,fill(r),4);
+     const label=r==null?'—':(Math.abs(r)<.005?0:r).toFixed(2);
+     const color=r==null?'#81918b':r>.57||r<-.76?'white':ink;
+     text(label,x+w/2-(mark?8:0),y+h/2,14,color,true,'center',w-24);
+     if(mark)symbol(mark,x+w/2+19*unit,y+h/2,color);
+    });
+   });
+   const y=height-42;
+   for(let i=0;i<11;i++)rect(46+i*12,y-5,12,10,fill((i-5)/5));
+   text('−1',31,y,13,muted,true);text('+1',188,y,13,muted,true);
+   const legend=width-365*unit;
+   symbol('✓',legend,y,teal);
+   text('Significant',legend+11,y,13,ink,true,'left',82*unit);
+   symbol('✕',legend+112*unit,y,'#b3493c');
+   text('Not significant',legend+124*unit,y,13,ink,true,'left',107*unit);
+   text('—  Unavailable',width-20,y,13,ink,true,'right',92*unit);
+   text('Two-sided test at 5%   ·   Each pair requires at least 3 observations and variation in both variables.',width/2,height-16,13,muted,false,'center',width-20);
+  }
+  ctx.restore();
+ }
  function metrics(rows){
   const outcomes=rows.map(r=>window.EmissionRegisterMath?.result(r));
   const pass=outcomes.filter(v=>v==='Pass').length,fail=outcomes.filter(v=>v==='Fail').length;
@@ -176,16 +421,16 @@
   if(state.chapter===2){
   const panels='<div class="dashboard-unit-chart cycle-panel"><div class="chart-box"><canvas id="groupedCycles"></canvas></div><div class="cycle-legend" id="cycle-legend">'+cycleSpecs.map(([key,label])=>'<span><i aria-hidden="true" style="background:'+PHASE_COLORS[key]+'"></i>'+label+'</span>').join('')+'</div></div><div class="cycle-scroll" id="cycleScroll" tabindex="0" role="region" aria-label="Scroll through tests" aria-controls="groupedCycles" hidden><div></div></div>';
   const cycles='<article class="dashboard-card wide"><div class="dashboard-card-head"><div><h3>'+titles.cycles+'</h3></div><div class="dashboard-card-actions">'+pollutantSelect('phasePollutant',state.phasePollutant)+'</div></div><div class="dashboard-unit-grid">'+panels+'</div></article>';
-  return nav+section(2,'<div class="dashboard-grid">'+heatmapHTML(list)+cycles+'</div>');
+  return nav+section(2,'<div class="dashboard-grid">'+heatmapHTML(list)+insightCard('pareto')+cycles+'</div>');
   }
-  if(state.chapter===3)return nav+section(3,card(3,titles.mass,'','co2Mass',regressionSelect('massForecastMethod',state.massForecast),true)+gradeCharts(list));
+  if(state.chapter===3)return nav+section(3,card(3,titles.mass,'','co2Mass',regressionSelect('massForecastMethod',state.massForecast),true)+gradeCharts(list)+insightCard('shares'));
   if(state.chapter===4)return nav+section(4,
    card(11,titles.mileage,'','mileageRelation',pollutantSelect('mileagePollutant',state.mileagePollutant)+regressionSelect('mileageForecastMethod',state.mileageForecast),true)+
    '<div class="environment-charts-grid">'+
    ['temperature','humidity','pressure'].map(key=>{
     const id=key+'Environment';
     return card(0,key==='temperature'&&state[id+'Phase']==='mean'?titles.mean:titles[key],'',id,environmentControls(id));
-   }).join('')+'</div>');
+   }).join('')+'</div>'+insightCard('matrix'));
   return nav+section(5,card(5,titles.trend,'Combined only','timeTrend',pollutantSelect('trendPollutant',state.trendPollutant)+regressionSelect('forecastMethod',state.forecast),true));
  }
  // A4 PDF made locally from high-resolution report pages. No remote conversion.
@@ -238,6 +483,7 @@
    if(!chapter){chapter={number,title:chaptersUI[number][1],groups:[]};chapters.push(chapter)}
    for(const group of groups)chapter.groups.push({...group,subtitle:titles[key]||titles['stage'+group.title.at(-1)]});
   }
+  if(single)add(2,'pareto',[{title:'Combined',insights:list=>[exceedancePareto(list)]}]);
   if(single)add(2,'cycles',ALL.map(p=>({title:p,plots:[{label:'Merged cycles',run:(r,list)=>r.thinBars('cycle',list,p)}]})));
   add(3,'mass',[{title:'CO₂ per kg',plots:versions(m=>({
    options:{massForecast:m},run:(r,list)=>r.drawMass(r.chronological(list))
@@ -245,6 +491,11 @@
   add(3,'grades',[1,2].map(stage=>({title:'Stage '+stage,plots:versions(m=>({
    options:{gradeForecast:m},id:'gradeChart0Stage'+stage,run:(r,list)=>r.drawGrades(list)
   }))})));
+  add(3,'shares',[{title:'Share of graded tests',insights:(list,models)=>{
+   const pages=[];
+   for(let i=0;i<models.length;i+=3)pages.push(gradeShares(list,models.slice(i,i+3),models.length>1));
+   return pages;
+  }}]);
   add(5,'trend',pollutants((p,m)=>({
    options:{forecast:m,trendPollutant:p},run:(r,list)=>r.drawTrend(list)
   })));
@@ -268,6 +519,9 @@
      }))
     }))));
    }
+   add(4,'matrix',['ALL',...ALL].map(p=>({
+    title:p==='ALL'?'All pollutants':p,insights:list=>[correlations(list,p)]
+   })));
   }
   return chapters.sort((a,b)=>a.number-b.number);
  }
@@ -294,6 +548,9 @@
   // Stroked 24-unit symbols keep the chapter key consistent in all viewers.
   function icon(title,x,y,size,color){
    const paths=[
+    ['Pareto','M3 20V9H6V20Z M11 20V13H14V20Z M19 20V17H22V20Z M3 6L12 3L22 2'],
+    ['Distribution','M3 5H21V10H3Z M3 14H21V19H3Z M10 5V10 M16 14V19'],
+    ['Matrix','M3 3H21V21H3Z M9 3V21 M15 3V21 M3 9H21 M3 15H21'],
     ['cycles','M4 20V12H7V20Z M11 20V4H14V20Z M18 20V8H21V20Z'],
     ['Mass','M5 8H19L22 21H2Z M9 5A3 3 0 1 1 15 5A3 3 0 1 1 9 5 M9 14H15'],
     ['Grades','M3 4H21L18 8H3Z M3 11H16L13 15H3Z M3 18H11L9 21H3Z'],
@@ -388,9 +645,9 @@
    await finish(entry.page-1);
   }
   const descriptions=[null,null,
-   'Review test outcomes, margins to applicable limits and emissions by driving cycle.',
-   'Compare mass-normalized CO₂ and energy grades for both stages.',
-   'Explore emissions by mileage, ambient temperature, humidity and pressure.',
+   'Review test outcomes, limit exceedances by pollutant and emissions by driving cycle.',
+   'Compare mass-normalized CO₂, grade trends and grade shares for both stages.',
+   'Explore how emissions correlate with mileage, ambient temperature, humidity and pressure.',
    'Compare linear and quadratic trends and forecasts for the next test.'];
   const snapshot={...state,vehicles:new Set(models)};
   await introduction(1,contents[0],[],'Review outcomes and the pass rate for the selected records.');
@@ -459,6 +716,24 @@
    const sections=number===2?[{title:titles.limits,page:compliance.page+1,count:0}]:[];
    const entry=number===2?compliance:{number,title:chapter.title,page:pages.length+1};
    for(const group of chapter.groups){
+    if(group.insights){
+     const visuals=group.insights(list,models).filter(Boolean);
+     if(visuals.length){
+      if(!sections.length){contents.push(entry);pages.push(null)}
+      const section=sections.find(row=>row.title===group.subtitle);
+      if(section)section.count+=visuals.length;
+      else sections.push({title:group.subtitle,page:pages.length+1,count:visuals.length});
+      for(const visual of visuals){
+       start(group.subtitle,number,group.title);
+       ctx.save();ctx.translate(50,175);
+       paintInsight(ctx,visual,1314,742,true);
+       ctx.restore();
+       await finish();
+      }
+     }
+     progress(Math.round(++done/total*100));
+     continue;
+    }
     const frames=group.plots.map(plot=>{
      const frame={id:plot.id,notes:[]};
      plot.run(chartRenderer({...snapshot,...plot.options},frame),list);
@@ -641,7 +916,7 @@
   sync();
   $('dfFrom').oninput=e=>{state.pendingFrom=e.target.value.trim()};$('dfTo').oninput=e=>{state.pendingTo=e.target.value.trim()};
   $('resetDashboardFilters').onclick=()=>{state.chapter=1;state.vehicles.clear();state.pendingVehicles.clear();state.from='';state.to='';state.pendingFrom='';state.pendingTo='';render()};
-  const controls={phasePollutant:'phasePollutant',trendPollutant:'trendPollutant',mileagePollutant:'mileagePollutant',temperaturePollutant:'temperaturePollutant',ecuPollutant:'ecuPollutant',forecastMethod:'forecast',mileageForecastMethod:'mileageForecast',temperatureForecastMethod:'temperatureForecast',gradeForecastMethod:'gradeForecast',massForecastMethod:'massForecast',...Object.fromEntries(['temperatureEnvironment','humidityEnvironment','pressureEnvironment'].flatMap(id=>[[id+'Pollutant',id+'Pollutant'],[id+'Phase',id+'Phase'],[id+'Forecast',id+'Forecast']]))};
+  const controls={matrixPollutant:'matrixPollutant',phasePollutant:'phasePollutant',trendPollutant:'trendPollutant',mileagePollutant:'mileagePollutant',temperaturePollutant:'temperaturePollutant',ecuPollutant:'ecuPollutant',forecastMethod:'forecast',mileageForecastMethod:'mileageForecast',temperatureForecastMethod:'temperatureForecast',gradeForecastMethod:'gradeForecast',massForecastMethod:'massForecast',...Object.fromEntries(['temperatureEnvironment','humidityEnvironment','pressureEnvironment'].flatMap(id=>[[id+'Pollutant',id+'Pollutant'],[id+'Phase',id+'Phase'],[id+'Forecast',id+'Forecast']]))};
   for(const [id,key] of Object.entries(controls)){if($(id))$(id).onchange=e=>{const top=window.scrollY;state[key]=e.target.value;render();requestAnimationFrame(()=>{$(id)?.focus({preventScroll:true});window.scrollTo(0,top)})}}
  }
  function draw(list){chartRenderer(state).draw(list)}
@@ -851,13 +1126,16 @@
   clearCharts();
   if(state.chapter===1)return;
   if(state.chapter===2){
+   showInsight('pareto',exceedancePareto(list));
    thinBars('groupedCycles',list,state.phasePollutant);
    return;
   }
   const dateSorted=chronological(list),vehicleNames=[...new Set(dateSorted.map(r=>r.model))];
-  if(state.chapter===3){drawMass(dateSorted);drawGrades(list);return}
+  if(state.chapter===3){drawMass(dateSorted);drawGrades(list);showInsight('shares',gradeShares(list,[...state.vehicles]));return}
   if(state.chapter===5){drawTrend(list);return}
-  if(state.vehicles.size>1)return;  scatterByVehicle('mileageRelation',dateSorted,state.mileagePollutant,r=>r.mileage,'Mileage (km)',state.mileageForecast);
+  if(state.vehicles.size>1)return;
+  showInsight('matrix',correlations(list,state.matrixPollutant));
+  scatterByVehicle('mileageRelation',dateSorted,state.mileagePollutant,r=>r.mileage,'Mileage (km)',state.mileageForecast);
   if(state.vehicles.size===1){environmentChart('temperatureEnvironment',dateSorted,'temp1','temp2','°C');environmentChart('humidityEnvironment',dateSorted,'humidity1','humidity2','g/kg dry air');environmentChart('pressureEnvironment',dateSorted,'pressure1','pressure2','mbar');}
  }
  function scatterByVehicle(id,list,p,xValue,xLabel,method){
@@ -903,4 +1181,5 @@
  setInterval(()=>{if(document.visibilityState==='visible'&&!$('dashboardPanel').hidden&&window.BamcoCentral?.ready())refresh()},60000);
  if(window.BamcoCentral?.ready())refresh(true);
 }());
+
 
