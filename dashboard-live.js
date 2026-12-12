@@ -97,15 +97,176 @@
    '</div></section>'+(single?'<section class="dashboard-section"><h2 class="dashboard-section-title">Test Environment</h2><div class="environment-charts-grid">'+
    [['Temperature','temperatureEnvironment'],['Absolute Humidity','humidityEnvironment'],['Barometric Pressure','pressureEnvironment']].map(([title,id])=>card(0,title,'',id,environmentControls(id))).join('')+'</div></section>':'');
  }
+ // A4 PDF made locally from high-resolution report pages. No remote conversion.
+ function reportPDF(pages,width,height){
+  const chunks=[],offsets=[0],encoder=new TextEncoder();
+  let length=0;
+  function put(data){
+   const bytes=typeof data==='string'?encoder.encode(data):data;
+   chunks.push(bytes);length+=bytes.length;
+  }
+  function object(id,body,stream){
+   offsets[id]=length;
+   put(id+' 0 obj\n<< '+body+(stream?' /Length '+stream.length:'')+' >>\n');
+   if(stream){put('stream\n');put(stream);put('\nendstream\n')}
+   put('endobj\n');
+  }
+  put('%PDF-1.4\n%âãÏÓ\n');
+  object(1,'/Type /Catalog /Pages 2 0 R');
+  object(2,'/Type /Pages /Count '+pages.length+' /Kids ['+pages.map((_,i)=>(3+i*3)+' 0 R').join(' ')+']');
+  pages.forEach((bytes,i)=>{
+   const id=3+i*3;
+   object(id,'/Type /Page /Parent 2 0 R /MediaBox [0 0 595.28 841.89] /Resources << /XObject << /Sheet '+(id+1)+' 0 R >> >> /Contents '+(id+2)+' 0 R');
+   object(id+1,'/Type /XObject /Subtype /Image /Width '+width+' /Height '+height+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode',bytes);
+   object(id+2,'',encoder.encode('q 595.28 0 0 841.89 0 0 cm /Sheet Do Q'));
+  });
+  const start=length;
+  put('xref\n0 '+offsets.length+'\n0000000000 65535 f \n');
+  offsets.slice(1).forEach(n=>put(String(n).padStart(10,'0')+' 00000 n \n'));
+  put('trailer\n<< /Size '+offsets.length+' /Root 1 0 R >>\nstartxref\n'+start+'\n%%EOF\n');
+  return new Blob(chunks,{type:'application/pdf'});
+ }
+ function exportResults(list){
+  const root=$('dashboardPanel'),models=[...state.vehicles],single=models.length===1;
+  const pages=[],sheet=document.createElement('canvas'),W=1000,H=1414;
+  sheet.width=W*2;sheet.height=H*2;
+  const ctx=sheet.getContext('2d',{alpha:false});
+  ctx.scale(2,2);
+  const ink='#183c40',green='#136b54',muted='#526c70',pale='#edf5f2',red='#a6343e';
+  const date=new Date().toLocaleDateString('en-CA');
+  const dates=list.map(r=>r.date).filter(Boolean).sort();
+  const range=(state.from||dates[0]||'—')+'  –  '+(state.to||dates.at(-1)||'—');
+  const name=models.join('   /   ');
+  function rect(x,y,w,h,color){ctx.fillStyle=color;ctx.fillRect(x,y,w,h)}
+  function write(value,x,y,size=17,color=ink,bold=false,max=900,align='left'){
+   ctx.fillStyle=color;ctx.textAlign=align;ctx.font=(bold?'bold ':'')+size+'px Arial, sans-serif';
+   ctx.fillText(String(value),x,y,max);
+  }
+  function start(title){
+   rect(0,0,W,H,'white');rect(0,0,W,10,green);
+   write('BAMCO   /   EMISSION TEST ENGINEERING',50,55,17,green,true);
+   write(state.preview?'SAMPLE DATA':'TEST REPORT',950,55,16,muted,true,250,'right');
+   write(title,50,106,33,ink,true);
+   write(name,50,145,20,green,true,580);
+   write(range,950,145,18,muted,false,310,'right');
+   rect(50,165,900,2,'#d7e5df');
+  }
+  function finish(){
+   rect(50,1346,900,2,'#d7e5df');
+   write('BAM Automotive    /    Generated '+date,50,1380,15,muted);
+   write('PAGE  '+String(pages.length+1).padStart(2,'0'),950,1380,15,green,true,160,'right');
+   const jpeg=atob(sheet.toDataURL('image/jpeg',.95).split(',')[1]);
+   pages.push(Uint8Array.from(jpeg,c=>c.charCodeAt(0)));
+  }
+  const status=r=>window.EmissionRegisterMath?.result(r)||'Not assessed';
+  const count=rows=>{
+   const outcomes=rows.map(status),passed=outcomes.filter(v=>v==='Pass').length,failed=outcomes.filter(v=>v==='Fail').length;
+   return [rows.length,passed,failed,rows.length-passed-failed];
+  };
+  const labels=['Total tests','Passed','Failed','Unknown'],colors=[ink,green,red,muted];
+  start(single?'Emission test results':'Vehicle comparison');
+  count(list).forEach((value,i)=>{
+   const x=50+i*228;
+   rect(x,190,216,94,[pale,'#e1f4eb','#fbecee','#eff2f5'][i]);
+   write(labels[i],x+16,220,17,colors[i],true);
+   write(value,x+16,267,34,colors[i],true);
+  });
+  const kpis=[...root.querySelectorAll('.dashboard-kpi')].slice(2);
+  write(kpis.map(el=>el.querySelector('span').textContent+'  '+el.querySelector('strong').textContent).join('     /     '),50,318,17,muted);
+  let y=357;
+  function heading(){
+   write(single?'Distance to Emission Limit':'Results by vehicle',50,y,22,ink,true);
+   y+=18;
+   rect(50,y,900,42,ink);
+   const titles=single?['Test ID','Test Date','Result',...GAS]:['Commercial Name',...labels];
+   const columns=single?[60,295,402,490,620,750,880]:[60,460,595,730,865];
+   titles.forEach((v,i)=>write(v,columns[i],y+27,16,'white',true,300,i?'center':'left'));
+   y+=44;
+  }
+  heading();
+  const items=single?list:models;
+  items.forEach((r,index)=>{
+   if(y+54>1280){finish();start(single?'Emission test results  /  continued':'Vehicle comparison  /  continued');y=210;heading()}
+   rect(50,y,900,52,index%2?'#f4f7f6':'#fafcfb');
+   if(single){
+    write(r.id,60,y+32,15,ink,true,177);
+    write(r.date||'—',295,y+32,16,ink,false,102,'center');
+    const v=status(r),key=v==='Pass'?1:v==='Fail'?2:3;
+    write(key===3?'Unknown':v,400,y+32,15,colors[key],true,75,'center');
+    GAS.forEach((p,i)=>{
+     const el=document.createElement('tr');el.innerHTML=distanceCell(r,p);
+     const cell=el.firstElementChild,x=490+i*130;
+     const [bg,fg]=({ok:['#def2e6',green],near:['#fff0c9','#815400'],over:['#f8d9da',red],unknown:['#eef2ef',muted]})[cell.className];
+     rect(x-63,y,126,52,bg);
+     const lines=cell.children.length?[...cell.children].map(c=>c.textContent):[cell.textContent];
+     lines.forEach((t,j)=>write(t,x,y+(lines.length===1?32:21+j*21),j?14:15,fg,!j,118,'center'));
+    });
+   }else{
+    write(r,60,y+33,18,ink,true,325);
+    count(list.filter(row=>row.model===r)).forEach((v,i)=>write(v,460+i*135,y+33,19,colors[i],true,110,'center'));
+   }
+   y+=54;
+  });
+  write(single?'Positive margin = below limit. Negative margin = above limit. Result follows the Test Register.':'Results follow the Test Register. Each vehicle uses its own test sequence.',50,y+30,16,muted);
+  finish();
+  // Redraw at a fixed size so paper output does not depend on the screen width.
+  let cursor=0;
+  for(const box of root.querySelectorAll('.chart-box')){
+   const card=box.closest('.dashboard-card');
+   const heading=card.querySelector('h3').textContent;
+   const unit=box.closest('.dashboard-unit-chart')?.querySelector('strong')?.textContent;
+   const controls=[...card.querySelectorAll('select')].map(el=>el.selectedOptions[0]?.textContent).filter(Boolean);
+   const lines=(box.nextElementSibling?.textContent||'').split('\n').filter(Boolean);
+   const height=510+24*Math.min(lines.length,18);
+   if(!cursor||cursor+height>1330){
+    if(cursor)finish();
+    start('Engineering charts');cursor=192;
+   }
+   rect(50,cursor,900,70,pale);
+   write(heading+(unit?'   /   '+unit:''),66,cursor+29,20,ink,true,870);
+   write(controls.join('   ·   '),66,cursor+55,16,green,false,870);
+   const canvas=box.querySelector('canvas'),source=charts.find(c=>c.canvas===canvas);
+   if(source){
+    const target=document.createElement('canvas');target.width=900;target.height=392;
+    const cfg=source.config;
+    const copy=new Chart(target,{type:cfg.type,data:Chart.helpers.clone(cfg.data),plugins:cfg.plugins,
+     options:{...Chart.helpers.clone(cfg.options),responsive:false,animation:false,events:[],devicePixelRatio:2}});
+    try{ctx.drawImage(target,50,cursor+78,900,392)}finally{copy.destroy()}
+   }else write(box.textContent.trim()||'No chart data available.',65,cursor+130,18,muted);
+   cursor+=484;
+   for(const line of lines){
+    if(cursor>1310){finish();start(heading+'  /  continued');cursor=210}
+    write(line,60,cursor,16,muted,false,880);cursor+=24;
+   }
+   cursor+=26;
+  }
+  if(cursor)finish();
+  const blob=reportPDF(pages,sheet.width,sheet.height);
+  const link=document.createElement('a');link.href=URL.createObjectURL(blob);
+  link.download='BAMCO_Emission_'+(single?models[0]:'Comparison').replace(/[^\p{L}\d_-]+/gu,'_')+'_'+date.replaceAll('/','-')+'.pdf';
+  document.body.append(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(link.href),60000);
+ }
  function render(){
   const root=$('dashboardPanel');if(!root)return;clearCharts();const list=filtered();
   const over=list.filter(r=>ALL.some(p=>{const v=phaseValue(r,p,'combined'),l=limitValue(r,p);return v!=null&&l>0&&v>l})).length;
   const envValid=list.filter(r=>r.temp1>=20&&r.temp1<=30&&r.temp2>=20&&r.temp2<=30&&r.humidity1>5.5&&r.humidity1<=12.2&&r.humidity2>5.5&&r.humidity2<=12.2).length;
   root.innerHTML=(state.preview?'<div class="dashboard-demo-notice">Preview mode uses the bundled sample record. Open this module from BAMCO Task Management for live central data.</div>':'')+
-   '<section class="dashboard-filter-bar"><div class="dashboard-filter-grid">'+vehiclePicker()+'<label>From Solar Date<input id="dfFrom" inputmode="numeric" placeholder="1405/01/01" value="'+esc(state.pendingFrom)+'"></label><label>To Solar Date<input id="dfTo" inputmode="numeric" placeholder="1405/12/29" value="'+esc(state.pendingTo)+'"></label><div class="dashboard-filter-actions"><button class="btn primary" id="applyDashboardFilters">Apply</button><button class="btn" id="resetDashboardFilters">Reset</button></div></div></section>'+
+   '<section class="dashboard-filter-bar"><div class="dashboard-filter-grid">'+vehiclePicker()+'<label>From Solar Date<input id="dfFrom" inputmode="numeric" placeholder="1405/01/01" value="'+esc(state.pendingFrom)+'"></label><label>To Solar Date<input id="dfTo" inputmode="numeric" placeholder="1405/12/29" value="'+esc(state.pendingTo)+'"></label><div class="dashboard-filter-actions"><button class="btn primary" id="applyDashboardFilters">Apply</button><button class="btn" id="resetDashboardFilters">Reset</button>'+(list.length?'<button class="btn primary" id="exportResultsPDF" title="Download applied dashboard results" disabled>Export PDF</button>':'')+'</div></div></section>'+
    (state.vehicles.size?'<div class="dashboard-kpis">'+[['Filtered Tests',list.length],['Vehicles',new Set(list.map(r=>r.model)).size],['Tests Above a Limit',over],['Environment Valid',envValid],['Categories',new Set(list.map(r=>r.category).filter(Boolean)).size]].map((x,i)=>'<div class="dashboard-kpi '+(i===2&&over?'alert':'')+'"><span>'+x[0]+'</span><strong>'+x[1]+'</strong></div>').join('')+'</div>':'')+
    (list.length?sectionsHTML(list):'<div class="dashboard-empty">'+(state.vehicles.size?'No tests match the selected vehicle and Solar Hijri date range.':'Select a Commercial Name above to display charts.')+'</div>');
-  bind();if(list.length){const first=root.querySelector('canvas');requestAnimationFrame(()=>{if(first?.isConnected)draw(list)})};rendered=true;
+  bind();if(list.length){const first=root.querySelector('canvas');requestAnimationFrame(()=>{if(first?.isConnected){
+   draw(list);
+   const button=$('exportResultsPDF');
+   button.disabled=false;
+   button.onclick=()=>{
+    button.disabled=true;button.textContent='Preparing…';
+    requestAnimationFrame(()=>{
+     try{exportResults(list)}catch(error){console.error(error);alert('PDF export failed. '+error.message)}
+     finally{button.disabled=false;button.textContent='Export PDF'}
+    });
+   };
+  }})};rendered=true;
  }
  function bind(){
   $('applyDashboardFilters').onclick=()=>{state.vehicles=new Set(state.pendingVehicles);state.from=state.pendingFrom;state.to=state.pendingTo;render()};
