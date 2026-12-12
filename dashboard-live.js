@@ -91,11 +91,11 @@
   ['Forecasting','Emission Trends & Forecasting','M3 3v18h18 M6 16l5-6 4 3 7-9 M16 4h6v6']
  ];
  const titles={
-  limits:'2.1  Emission Compliance & Safety Margin',cycles:'2.2  Emission Results by Driving Cycle',
-  mass:'3.1  Mass-Normalized CO₂ Emissions',stage1:'3.2  CO₂ Emission Grades – Stage 1',stage2:'3.3  CO₂ Emission Grades – Stage 2',
-  mileage:'4.1.1  Vehicle Mileage vs Emissions',mean:'4.2.1  Mean Ambient Temperature vs Emissions',
-  temperature:'4.2.2  Ambient Temperature vs Emissions by Cycle',humidity:'4.2.3  Absolute Humidity vs Emissions by Cycle',
-  pressure:'4.2.4  Barometric Pressure vs Emissions by Cycle',trend:'5.1  Emission Trend & Next-Test Forecast'
+  limits:'Emission Compliance & Safety Margin',cycles:'Emission Results by Driving Cycle',
+  mass:'Mass-Normalized CO₂ Emissions',stage1:'CO₂ Emission Grades – Stage 1',stage2:'CO₂ Emission Grades – Stage 2',
+  mileage:'Vehicle Mileage vs Emissions',mean:'Mean Ambient Temperature vs Emissions',
+  temperature:'Ambient Temperature vs Emissions by Cycle',humidity:'Absolute Humidity vs Emissions by Cycle',
+  pressure:'Barometric Pressure vs Emissions by Cycle',trend:'Emission Trend & Next-Test Forecast'
  };
  function metrics(rows){
   const outcomes=rows.map(r=>window.EmissionRegisterMath?.result(r));
@@ -107,7 +107,7 @@
   return '<svg aria-hidden="true" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="'+chaptersUI[n][2]+'"/></svg>';
  }
  function section(n,html){
-  return '<section class="dashboard-section report-section" role="tabpanel" tabindex="0" aria-labelledby="chapterTab'+n+'" id="reportChapter" data-section="'+n+'"><h2 class="dashboard-section-title"><span class="chapter-emblem">'+chapterIcon(n)+'</span><span>0'+n+' · '+esc(chaptersUI[n][1])+'</span></h2>'+html+'</section>';
+  return '<section class="dashboard-section report-section" role="tabpanel" tabindex="0" aria-labelledby="chapterTab'+n+'" id="reportChapter" data-section="'+n+'"><h2 class="dashboard-section-title"><span class="chapter-emblem">'+chapterIcon(n)+'</span><span>'+esc(chaptersUI[n][1])+'</span></h2>'+html+'</section>';
  }
  function overviewCards(list){
   const paths=[
@@ -131,9 +131,9 @@
   return nav+section(2,'<div class="dashboard-grid">'+heatmapHTML(list)+cycles+'</div>');
   }
   if(state.chapter===3)return nav+section(3,card(3,titles.mass,'','co2Mass',regressionSelect('massForecastMethod',state.massForecast),true)+gradeCharts(list));
-  if(state.chapter===4)return nav+section(4,'<h3 class="report-sub">4.1  Vehicle Operating Parameters</h3>'+
+  if(state.chapter===4)return nav+section(4,'<h3 class="report-sub">Vehicle Operating Parameters</h3>'+
    card(11,titles.mileage,'','mileageRelation',pollutantSelect('mileagePollutant',state.mileagePollutant)+regressionSelect('mileageForecastMethod',state.mileageForecast),true)+
-   '<h3 class="report-sub">4.2  Environmental Conditions</h3><div class="environment-charts-grid">'+
+   '<h3 class="report-sub">Environmental Conditions</h3><div class="environment-charts-grid">'+
    ['temperature','humidity','pressure'].map(key=>{
     const id=key+'Environment';
     return card(0,key==='temperature'&&state[id+'Phase']==='mean'?titles.mean:titles[key],'',id,environmentControls(id));
@@ -167,7 +167,7 @@
   object(outline,'/Type /Outlines /First '+(outline+1)+' 0 R /Last '+(links-1)+' 0 R /Count '+contents.length);
   contents.forEach(({title,page},i)=>{
    const key=outline+i+1,dest=' /Dest ['+(3+(page-1)*3)+' 0 R /Fit]';
-   const label=String(contents[i].number).padStart(2,'0')+' '+title.replaceAll('₂','2').replace(/[^a-zA-Z0-9 &/-]/g,' ');
+   const label=title.replaceAll('₂','2').replace(/[^a-zA-Z0-9 &/-]/g,' ');
    object(key,'/Title ('+label+') /Parent '+outline+' 0 R'+(i?' /Prev '+(key-1)+' 0 R':'')+(key<links-1?' /Next '+(key+1)+' 0 R':'')+dest);
    const top=(1000-151-i*70)*595.28/1000;
    object(links+i,'/Type /Annot /Subtype /Link /Rect [383 '+(top-38)+' 812 '+top+'] /Border [0 0 0]'+dest);
@@ -267,7 +267,7 @@
    const accent=palette[chapter%palette.length];
    rect(0,0,W,H,'white');rect(0,0,W,7,accent);
    rect(50,29,66,66,accent);icon(title,65,44,36,'white');
-   write('BAMCO    /    EMISSION TEST ENGINEERING     •     '+(state.preview?'SAMPLE DATA':'CHAPTER  '+pad(chapter)),139,49,15,accent,true);
+   write('BAMCO    /    EMISSION TEST ENGINEERING     •     '+(state.preview?'SAMPLE DATA':chaptersUI[chapter][0].toUpperCase()),139,49,15,accent,true);
    write(title,138,91,34,ink,true,865);
    write(tag,1364,84,29,accent,true,340,'right');
    write(name,50,136,18,ink,true,890);
@@ -310,7 +310,7 @@
    const accent=palette[number%palette.length];
    rect(0,0,W,H,'white');rect(0,0,W,340,'#102e3b');rect(0,0,18,340,accent);
    write('BAMCO     /     EMISSION TEST ENGINEERING',60,68,18,'#8ee1c2',true);
-   write('CHAPTER    '+pad(number),60,148,23,'#b3d4d7',true);
+   write(chaptersUI[number][0].toUpperCase(),60,148,23,'#b3d4d7',true);
    write(entry.title,57,232,55,'white',true,1080);
    write(description,60,294,21,'#c7dde1',false,1090);
    rect(1180,94,152,152,accent);icon(entry.title,1211,125,90,'white');
@@ -318,7 +318,7 @@
    write(range+'    ·    Solar Hijri',1355,397,18,muted,false,420,'right');
    rect(58,425,1298,2,'#d7e5df');
    if(number===1){
-    write('1.1  Key Performance Indicators     /     '+list.length+' Total Tests',58,500,29,ink,true);
+    write('Key Performance Indicators     /     '+list.length+' Total Tests',58,500,29,ink,true);
     const totals=count(list);
     for(let i=1;i<=3;i++){
      const x=58+(i-1)*436;
@@ -330,7 +330,7 @@
     write('Pass Rate    '+stats[4][1],58,791,24,ink,true,1280);
     write('Pass rate excludes unassessed tests.',58,845,19,muted,false,1290);
    }else{
-    write(number===4?['4.1  Vehicle Operating Parameters','4.2  Environmental Conditions'].filter(t=>sections.some(section=>section.title.startsWith(t.slice(0,3)))).join('     /     '):'In this chapter',58,485,number===4?21:26,ink,true);
+    write(number===4?['Vehicle Operating Parameters','Environmental Conditions'].filter(t=>sections.some(section=>(section.title===titles.mileage)===(t==='Vehicle Operating Parameters'))).join('     /     '):'In this chapter',58,485,number===4?21:26,ink,true);
     write(sections.reduce((sum,row)=>sum+row.count,0)+' CHARTS',1355,485,17,accent,true,230,'right');
     sections.forEach(({title,page},i)=>{
      const x=58+(i%2)*656,y=515+Math.floor(i/2)*51;
@@ -427,8 +427,7 @@
       const top=172+i*slot;
       const frame=frames[offset+i];
       rect(50,top,268,slot-14,'#eff5f5');rect(50,top,5,slot-14,accent);
-      write(pad(offset+i+1)+'   /   '+pad(frames.length),72,top+30,15,accent,true);
-      write(plot.label,72,top+64,20,ink,true,225);
+      write(plot.label,72,top+49,20,ink,true,225);
       const lines=frame.notes;
       const available=Math.floor((slot-100)/65);
       const limit=lines.length>available?available-1:available;
@@ -499,8 +498,7 @@
    const top=151+i*70,accent=palette[entry.number%palette.length];
    rect(644,top,718,64,'white');rect(644,top,4,64,accent);
    icon(entry.title,665,top+18,27,accent);
-   write(pad(entry.number),714,top+40,16,accent,true);
-   write(entry.title,762,top+40,19,ink,true,490);
+   write(entry.title,714,top+40,19,ink,true,538);
    write('p. '+pad(entry.page),1335,top+40,18,accent,true,86,'right');
   });
   write('Pearson correlation   /   Two-sided test at 5%',648,906,18,ink,true);
@@ -533,16 +531,19 @@
    };
   }})};rendered=true;
  }
- let navObserver;
+ function bindHeader(){
+  const header=document.querySelector('.workspace-header');
+  if(!header)return;
+  const align=()=>document.documentElement.style.setProperty('--workspace-top',Math.ceil(header.getBoundingClientRect().height)+'px');
+  align();
+  if(window.ResizeObserver)new ResizeObserver(align).observe(header);
+  else window.addEventListener('resize',align);
+ }
+ bindHeader();
  function bind(){
-  navObserver?.disconnect();
+
   const nav=$('dashboardPanel').querySelector('.chapter-nav');
   if(nav?.querySelectorAll){
-   const header=document.querySelector('.workspace-nav');
-   const align=()=>nav.style.setProperty('--nav-top',header&&getComputedStyle(header).position==='sticky'?
-    (header.offsetHeight+parseFloat(getComputedStyle(header).top)+6)+'px':'0px');
-   align();
-   if(header&&window.ResizeObserver){navObserver=new ResizeObserver(align);navObserver.observe(header)}
    const tabs=[...nav.querySelectorAll('button')];
    tabs.forEach((button,index)=>{
     button.onclick=()=>{
