@@ -69,12 +69,12 @@
    counts[key]++;
    return '<tr><th scope="row" style="text-align:left;padding-right:20px;color:#000">'+esc(r.id)+'</th>'+
     '<td style="white-space:nowrap;min-width:0;text-align:left;padding:9px 23px 9px 4px">'+esc(r.date||'—')+'</td>'+
-    '<td style="min-width:58px;text-align:center;padding:4px 30px 4px 12px">'+resultIcon(key)+'</td>'+
+    '<td style="min-width:58px;text-align:center;padding:4px 65px 4px 12px">'+resultIcon(key)+'</td>'+
     GAS.map(p=>distanceCell(r,p)).join('')+'</tr>';
   }).join('');
   return '<article class="dashboard-card wide"><div class="dashboard-card-head"><h3>Distance to Emission Limit</h3></div><div class="dashboard-heatmap"><table><thead><tr>'+
    '<th scope="col" style="color:#696969;width:1%;text-align:left;padding-right:20px">Test ID</th><th scope="col" style="color:#696969;width:1%;text-align:left;padding-left:4px;padding-right:23px">Test Date</th>'+
-   '<th scope="col" style="color:#696969;width:1%;text-align:center;padding:8px 30px 8px 12px">Result</th>'+
+   '<th scope="col" style="color:#696969;width:1%;text-align:center;padding:8px 65px 8px 12px">Result</th>'+
    GAS.map(p=>'<th scope="col" style="color:#696969;text-align:center">'+p+'</th>').join('')+
    '</tr></thead><tbody>'+rows+'</tbody></table></div>'+resultSummary(counts)+'</article>';
  }
