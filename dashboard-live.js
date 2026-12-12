@@ -179,9 +179,9 @@
   return nav+section(2,'<div class="dashboard-grid">'+heatmapHTML(list)+cycles+'</div>');
   }
   if(state.chapter===3)return nav+section(3,card(3,titles.mass,'','co2Mass',regressionSelect('massForecastMethod',state.massForecast),true)+gradeCharts(list));
-  if(state.chapter===4)return nav+section(4,'<h3 class="report-sub">Vehicle Operating Parameters</h3>'+
+  if(state.chapter===4)return nav+section(4,
    card(11,titles.mileage,'','mileageRelation',pollutantSelect('mileagePollutant',state.mileagePollutant)+regressionSelect('mileageForecastMethod',state.mileageForecast),true)+
-   '<h3 class="report-sub">Environmental Conditions</h3><div class="environment-charts-grid">'+
+   '<div class="environment-charts-grid">'+
    ['temperature','humidity','pressure'].map(key=>{
     const id=key+'Environment';
     return card(0,key==='temperature'&&state[id+'Phase']==='mean'?titles.mean:titles[key],'',id,environmentControls(id));
@@ -376,7 +376,7 @@
     write('Pass Rate    '+stats[4][1],58,791,24,ink,true,1280);
     write('Pass rate excludes unassessed tests.',58,845,19,muted,false,1290);
    }else{
-    write(number===4?['Vehicle Operating Parameters','Environmental Conditions'].filter(t=>sections.some(section=>(section.title===titles.mileage)===(t==='Vehicle Operating Parameters'))).join('     /     '):'In this chapter',58,485,number===4?21:26,ink,true);
+    write('In this chapter',58,485,26,ink,true);
     write(sections.reduce((sum,row)=>sum+row.count,0)+' CHARTS',1355,485,17,accent,true,230,'right');
     sections.forEach(({title,page},i)=>{
      const x=58+(i%2)*656,y=515+Math.floor(i/2)*51;
