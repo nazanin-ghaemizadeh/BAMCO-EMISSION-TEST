@@ -126,3 +126,15 @@
 #backToTop:hover{background:#124d40}
 #backToTop:focus-visible{outline:3px solid #22826b;outline-offset:3px}
 @media print{#backToTop{display:none}}
+
+/* Separate adjacent charts, including nested cycle and grade panels. */
+.report-section .dashboard-card + .dashboard-card::before,
+.report-section .dashboard-unit-chart + .dashboard-unit-chart::before,
+.report-section > .dashboard-card + .dashboard-section::before,
+.report-section > .dashboard-card + .report-sub::before {
+ content:"";
+ display:block;
+ height:1px;
+ margin:6px 0 20px;
+ background:linear-gradient(90deg,transparent,#a7c7bb 12%,#87b3a5 50%,#a7c7bb 88%,transparent);
+}
