@@ -140,13 +140,17 @@
  background:linear-gradient(90deg,transparent,#a7c7bb 12%,#87b3a5 50%,#a7c7bb 88%,transparent);
 }
 
-#cycleScroll[hidden]{display:none}
-#cycleScroll{appearance:none;-webkit-appearance:none;display:block;width:100%;min-width:0;height:36px;margin:0;padding:0;border:0;box-shadow:none;background:transparent;direction:ltr;cursor:pointer;touch-action:pan-y}
-#cycleScroll:focus-visible{outline:2px solid #428a75;outline-offset:2px;border-radius:10px}
-#cycleScroll::-webkit-slider-runnable-track{height:6px;border-radius:8px;background:#d3e6df}
-#cycleScroll::-webkit-slider-thumb{appearance:none;-webkit-appearance:none;width:64px;height:10px;margin-top:-2px;border:0;border-radius:12px;background:linear-gradient(90deg,#61ab94,#21775f);cursor:grab}
-#cycleScroll::-moz-range-track{height:6px;border-radius:8px;background:#d3e6df}
-#cycleScroll::-moz-range-thumb{appearance:none;-webkit-appearance:none;width:64px;height:10px;border:0;border-radius:12px;background:linear-gradient(90deg,#61ab94,#21775f);cursor:grab}
+.chart-pannable{touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-select:none;cursor:grab}
+.chart-pannable:active{cursor:grabbing}
+.report-section .chart-pannable{scrollbar-width:none}
+.chart-pannable::-webkit-scrollbar{display:none}
+.report-section input.chart-scroll[hidden]{display:none}
+.report-section input.chart-scroll{appearance:none;-webkit-appearance:none;display:block;width:100%;min-width:0;height:32px;min-height:0;box-sizing:border-box;margin:0;padding:0;border:0;box-shadow:none;background:transparent;direction:ltr;cursor:pointer;touch-action:pan-y}
+.report-section input.chart-scroll:focus-visible{outline:2px solid #428a75;outline-offset:2px;border-radius:10px}
+.report-section input.chart-scroll::-webkit-slider-runnable-track{height:4px;border-radius:8px;background:#d3e6df}
+.report-section input.chart-scroll::-webkit-slider-thumb{appearance:none;-webkit-appearance:none;width:64px;height:6px;margin-top:-1px;border:0;border-radius:12px;background:linear-gradient(90deg,#61ab94,#21775f);cursor:grab}
+.report-section input.chart-scroll::-moz-range-track{height:4px;border-radius:8px;background:#d3e6df}
+.report-section input.chart-scroll::-moz-range-thumb{appearance:none;-webkit-appearance:none;width:64px;height:6px;border:0;border-radius:12px;background:linear-gradient(90deg,#61ab94,#21775f);cursor:grab}
 .cycle-legend{display:flex;justify-content:center;align-items:center;gap:6px clamp(10px,2vw,24px);flex-wrap:wrap;color:#435e56;font-size:13px;font-weight:600;line-height:1.5}
 .cycle-legend span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
 .cycle-legend i{width:10px;height:10px;border-radius:50%}
