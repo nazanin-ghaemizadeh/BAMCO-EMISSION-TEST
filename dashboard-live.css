@@ -70,7 +70,7 @@
 }
 
 /* Dashboard chapters */
-.chapter-nav{position:sticky;top:var(--workspace-top,156px);z-index:3;display:flex;gap:6px;overflow-x:auto;background:#fff;border:1px solid #dce8e1;border-radius:13px;padding:7px;box-shadow:0 6px 16px #173f3b0d}
+.chapter-nav{position:sticky;top:var(--workspace-top,0px);z-index:3;display:flex;gap:6px;overflow-x:auto;background:#fff;border:1px solid #dce8e1;border-radius:13px;padding:7px;box-shadow:0 6px 16px #173f3b0d}
 .chapter-nav button{flex:1 0 auto;display:flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;min-height:40px;padding:8px 14px;border:0;border-radius:9px;background:transparent;color:#225c4b;font:inherit;font-weight:bold;cursor:pointer}
 .chapter-nav button:hover,.chapter-nav button:focus-visible{background:#e7f4ee;color:#16543d}
 .report-section>.dashboard-section-title{display:flex;align-items:center;gap:9px;line-height:1.35}
@@ -109,32 +109,14 @@
 @media(max-width:760px){.report-section .dashboard-card-head{align-items:stretch}.report-section .chart-box{padding:8px}}
 @media(max-width:640px){.report-section .dashboard-kpi:last-child{grid-column:1/-1}.report-section .dashboard-kpi{padding:15px 6px}.report-section .dashboard-kpi span{font-size:14px}}
 
-/* One pinned masthead for both workspaces. */
-.app-shell{padding-top:0}
-.workspace-header{position:sticky;top:0;z-index:8;padding:8px 0;background:#f1f7f5}
-.workspace-header .app-header{margin:0 0 7px;padding:12px 24px;border-radius:14px}
-.workspace-header .company-logo{width:128px;flex-basis:128px}
-.workspace-header .workspace-nav{position:static;margin:0}
-.register-panel{overflow:clip}
-.register-table thead th{position:sticky;top:var(--workspace-top,156px);z-index:2;background:#f0f6f2}
-#dashboardPanel .chapter-nav{background:#fff}
-html{scroll-padding-top:calc(var(--workspace-top,156px) + 60px)}
-#testDialog .dialog-header{position:sticky;top:0;z-index:2;flex-shrink:0}
-@media(max-width:760px),(max-height:580px){
- .workspace-header{padding:4px 0}
- .workspace-header .app-header{padding:7px 12px;gap:12px;margin-bottom:4px}
- .workspace-header .company-logo{width:78px;flex-basis:78px}
- .workspace-header h1{font-size:clamp(16px,4vw,21px)}
- .workspace-header .workspace-nav{gap:4px;min-height:0;padding:4px 6px}
- .workspace-header .workspace-nav-link,.workspace-header .test-toolbar>button{height:34px;min-height:34px;padding:4px;font-size:13px}
-}
-@media(max-height:500px){
- .workspace-header .test-toolbar{display:flex;flex-wrap:nowrap;overflow-x:auto;min-width:0}
- .workspace-header .test-toolbar>button{flex:1 0 auto;width:auto;white-space:nowrap}
- .workspace-header .nav-identity{display:none}
- .workspace-header .workspace-nav{grid-template-columns:minmax(0,1fr)}
-}
 
+/* Keep the original masthead and toolbar dimensions from register.css. */
+.workspace-header{position:sticky;top:0;z-index:8;display:flow-root;background:#f1f7f5}
+.workspace-header .workspace-nav{position:static}
+.register-panel{overflow:clip}
+.register-table thead th{position:sticky;top:var(--workspace-top,0px);z-index:2;background:#f0f6f2}
+html{scroll-padding-top:calc(var(--workspace-top,0px) + 60px)}
+#testDialog .dialog-header{position:sticky;top:0;z-index:2;flex-shrink:0}
 .report-section>.dashboard-section-title .chapter-emblem svg{width:34px;height:34px}
 .report-section .chapter-emblem{background:var(--tint);box-shadow:0 3px 8px #183c4014}
 .chapter-nav svg,.metric-symbol svg{flex-shrink:0}
