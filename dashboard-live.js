@@ -10,7 +10,7 @@
  const FORECAST_COLOR='#d62828';
  const cycleSpecs=[['p1','Urban'],['p2','Extra Urban'],['combined','Combined']];
  const PHASE_COLORS={p1:'#24866a',p2:'#397fb5',combined:'#d27a2c'};
- const state={chapter:1,matrixPollutant:"CO",rows:[],vehicles:new Set(),pendingVehicles:new Set(),from:'',to:'',pendingFrom:'',pendingTo:'',phasePollutant:'CO',trendPollutant:'CO',mileagePollutant:'CO',temperaturePollutant:'CO',ecuPollutant:'ALL',forecast:'linear',mileageForecast:'linear',temperatureForecast:'linear',gradeForecast:'linear',massForecast:'linear',temperatureEnvironmentPhase:'p1',humidityEnvironmentPhase:'p1',pressureEnvironmentPhase:'p1',temperatureEnvironmentForecast:'linear',humidityEnvironmentForecast:'linear',pressureEnvironmentForecast:'linear',loaded:false,preview:false};
+ const state={chapter:1,matrixPollutant:"CO",changePollutant:'NMHC',histogramPollutant:'NMHC',imrPollutant:'NOx',rows:[],vehicles:new Set(),pendingVehicles:new Set(),from:'',to:'',pendingFrom:'',pendingTo:'',phasePollutant:'CO',trendPollutant:'CO',mileagePollutant:'CO',temperaturePollutant:'CO',ecuPollutant:'ALL',forecast:'linear',mileageForecast:'linear',temperatureForecast:'linear',gradeForecast:'linear',massForecast:'linear',temperatureEnvironmentPhase:'p1',humidityEnvironmentPhase:'p1',pressureEnvironmentPhase:'p1',temperatureEnvironmentForecast:'linear',humidityEnvironmentForecast:'linear',pressureEnvironmentForecast:'linear',loaded:false,preview:false};
  const charts=[];
  const $=id=>document.getElementById(id);
  const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -132,7 +132,7 @@
  const titles={
   shares:'CO₂ Grade Distribution',pareto:'Pareto Chart of Emission Limit Exceedances',matrix:'Emission Correlation Matrix',
   limits:'Emission Compliance & Deviation from Legal Limits',cycles:'Emission Results by Driving Cycle',
-  trade:'Emission Trade-off',yearBox:'Box Plot by Year',
+  trade:'Emission Trade-off',yearBox:'Box Plot by Year',change:'Change Point Screening',histogram:'Histogram',imr:'I-MR Control Chart',
   mass:'Mass-Normalized CO₂ Emissions',stage1:'CO₂ Emission Grades – Stage 1',stage2:'CO₂ Emission Grades – Stage 2',
   mileage:'Vehicle Mileage vs Emissions',mean:'Mean Ambient Temperature vs Emissions',
   temperature:'Ambient Temperature vs Emissions by Cycle',humidity:'Absolute Humidity vs Emissions by Cycle',
@@ -270,6 +270,72 @@
   return data.boxes.map(b=>b.p+' '+b.year+': n = '+b.n+', median '+percent(b.med)+', Q1 '+percent(b.q1)+', Q3 '+percent(b.q3)+', '+b.outliers.length+' outliers');
  }
 
+
+ const distributionKeys=['change','histogram','imr'];
+ const meanOf=values=>values.reduce((sum,v)=>sum+v,0)/values.length;
+ function distributionRows(list,p){
+  return list.slice().sort((a,b)=>a.date.localeCompare(b.date,'en')||a.id.localeCompare(b.id,'en')).map((r,i)=>{
+   const actual=phaseValue(r,p),limit=limitValue(r,p);
+   return {i:i+1,v:Number.isFinite(actual)?actual:null,limit:limit>0?limit:null};
+  });
+ }
+ function commonSpec(rows){
+  const valid=rows.filter(r=>r.v!=null);
+  return valid.length&&valid.every(r=>r.limit!=null&&r.limit===valid[0].limit)?valid[0].limit:null;
+ }
+ function changeData(list,p){
+  const rows=distributionRows(list,p),valid=rows.filter(r=>r.v!=null);
+  if(valid.length<10)return null;
+  const avg=meanOf(valid.map(r=>r.v));
+  let sum=0,best=-1,split=0;
+  for(let i=0;i<valid.length-1;i++){
+   sum+=valid[i].v-avg;
+   if(i+1<5||valid.length-i-1<5)continue;
+   if(Math.abs(sum)>best){best=Math.abs(sum);split=i+1}
+  }
+  const scale=Math.max(...valid.map(r=>Math.abs(r.v)),Number.MIN_VALUE);
+  const detected=best>scale*1e-10*valid.length;
+  return {kind:'change',p,rows,n:valid.length,limit:commonSpec(rows),split:detected?valid[split-1].i:null,
+   before:detected?meanOf(valid.slice(0,split).map(r=>r.v)):null,after:detected?meanOf(valid.slice(split).map(r=>r.v)):null,
+   first:split,last:valid.length-split};
+ }
+ function histogramData(list,p){
+  const rows=distributionRows(list,p).filter(r=>r.v!=null);
+  if(!rows.length)return null;
+  const limit=commonSpec(rows),min=Math.min(...rows.map(r=>r.v),limit??Infinity),max=Math.max(...rows.map(r=>r.v),limit??-Infinity);
+  const target=Math.max(5,Math.min(18,Math.ceil(Math.sqrt(rows.length)*1.5)));
+  const raw=(max-min)/target||Math.max(Math.abs(max)*.1,.0001);
+  const power=10**Math.floor(Math.log10(raw)),nice=[1,2,2.5,5,10].find(v=>v*power>=raw)*power;
+  const step=limit!=null&&limit/4>=nice*.65&&limit/4<=nice*1.5?limit/4:nice;
+  const origin=limit??0,start=origin+Math.floor((min-origin)/step+1e-10)*step;
+  const count=Math.max(1,Math.ceil((max-start)/step-1e-10));
+  const bins=Array.from({length:count},(_,i)=>({lo:start+i*step,hi:start+(i+1)*step,ok:0,over:0,unknown:0}));
+  rows.forEach(r=>{
+   const i=Math.max(0,Math.min(count-1,Math.floor((r.v-start)/step+1e-10)));
+   const key=r.limit==null?'unknown':r.v>r.limit?'over':'ok';bins[i][key]++;
+  });
+  const total=b=>b.ok+b.over+b.unknown;
+  const modal=bins.reduce((a,b)=>total(b)>total(a)?b:a);
+  return {kind:'histogram',p,n:rows.length,bins,limit,over:rows.filter(r=>r.limit!=null&&r.v>r.limit).length,unknown:rows.filter(r=>r.limit==null).length,modal,modalCount:total(modal)};
+ }
+ function imrData(list,p){
+  const rows=distributionRows(list,p),valid=rows.filter(r=>r.v!=null);
+  const ranges=rows.map((r,i)=>({i:r.i,v:i>0&&r.v!=null&&rows[i-1].v!=null?Math.abs(r.v-rows[i-1].v):null}));
+  const observed=ranges.filter(r=>r.v!=null);
+  if(valid.length<3||observed.length<2)return null;
+  const center=meanOf(valid.map(r=>r.v)),mr=meanOf(observed.map(r=>r.v)),sigma=mr/1.128;
+  const upper=center+3*sigma,lower=center-3*sigma,mrUpper=3.267*mr;
+  return {kind:'imr',p,rows,ranges,n:valid.length,m:observed.length,limit:commonSpec(rows),center,mr,upper,lower,mrUpper,
+   iSignals:valid.filter(r=>r.v>upper||r.v<lower).length,mrSignals:observed.filter(r=>r.v>mrUpper).length};
+ }
+ function distributionDetails(d){
+  const val=v=>v==null?'N/A':String(+v.toPrecision(5));
+  const spec=d.limit==null?'No common legal limit':'Legal limit '+val(d.limit);
+  if(d.kind==='change')return [d.p+', '+d.n+' valid tests',d.split==null?'No nonzero CUSUM candidate':'CUSUM candidate after test '+d.split+'; means '+val(d.before)+' and '+val(d.after),spec,'Exploratory screening, not a significance test'];
+  if(d.kind==='histogram')return [d.p+', '+d.n+' valid tests',d.modalCount+' in modal bin '+val(d.modal.lo)+' to '+val(d.modal.hi),d.over+' above own limit; '+d.unknown+' missing limit',spec];
+  return [d.p+', '+d.n+' observations and '+d.m+' adjacent ranges','I: CL '+val(d.center)+', UCL '+val(d.upper)+', LCL '+val(d.lower),'MR: CL '+val(d.mr)+', UCL '+val(d.mrUpper)+', LCL 0',d.iSignals+' I and '+d.mrSignals+' MR signals',spec];
+ }
+
  function correlationColor(r){
   const target=r<0?[176,88,14]:[0,82,72];
   return 'rgb('+[246,248,246].map((c,k)=>Math.round(c+(target[k]-c)*Math.abs(r))).join(',')+')';
@@ -297,8 +363,8 @@
    ).join('')+'</div></article>';
  }
  function insightCard(key){
-  return '<article class="dashboard-card '+(['trade','yearBox'].includes(key)?'':'wide')+'"><div class="dashboard-card-head"><h3>'+titles[key]+'</h3>'+
-   (key==='matrix'?'<div class="dashboard-card-actions">'+matrixControls()+'</div>':'')+
+  return '<article class="dashboard-card '+(['trade','yearBox','change','histogram'].includes(key)?'':'wide')+'"><div class="dashboard-card-head"><h3>'+titles[key]+'</h3>'+
+   (key==='matrix'?'<div class="dashboard-card-actions">'+matrixControls()+'</div>':distributionKeys.includes(key)?'<div class="dashboard-card-actions">'+pollutantSelect(key+'Pollutant',state[key+'Pollutant'])+'</div>':'')+
    '</div><div class="insight-frame"><canvas role="img" aria-label="'+titles[key]+'" id="insight-'+key+'"></canvas>'+(key==='matrix'?matrixLegend():'')+'</div></article>';
  }
  function showInsight(key,data,stage=null){
@@ -307,17 +373,18 @@
    box.innerHTML='<div class="insight-empty">'+({
     shares:'No tests have both a valid CO₂ result and recorded grade limits.',
     pareto:'No results with an applicable emission limit.',
-    matrix:'Insufficient data for correlation.',trade:'No paired NMHC and NOx results with a valid Solar Hijri year.',yearBox:'No dated emission results with a valid limit.'
+    matrix:'Insufficient data for correlation.',trade:'No paired NMHC and NOx results with a valid Solar Hijri year.',yearBox:'No dated emission results with a valid limit.',change:'At least 10 valid observations are needed (5 on each side).',histogram:'No valid emission results.',imr:'At least 3 observations and 2 adjacent moving ranges are needed.'
    })[key]+'</div>';
    return;
   }
   const annual=data.kind==='trade'||data.kind==='yearBox';
-  const details=annual?annualDetails(data):data.kind==='shares'?data.rows.map(row=>row.name+' ('+row.total+' graded) '+data.grades.map((g,i)=>g+' '+percent(row.shares[i])).join(', ')):
+  const distribution=distributionKeys.includes(key);
+  const details=distribution?distributionDetails(data):annual?annualDetails(data):data.kind==='shares'?data.rows.map(row=>row.name+' ('+row.total+' graded) '+data.grades.map((g,i)=>g+' '+percent(row.shares[i])).join(', ')):
    data.kind==='pareto'?data.bars.map(b=>b.name+' '+b.count+' of '+b.assessed+' above limit'+(b.cumulative==null?'':', cumulative '+percent(b.cumulative))):
    data.cells.flatMap((row,i)=>row.slice(i+1).map(({r,mark,n},j)=>data.labels[i]+' and '+data.labels[i+j+1]+(r==null?' unavailable':' r = '+r.toFixed(2)+', '+n+' observations, '+(mark==='✓'?'significant':'not significant'))));
   canvas.setAttribute('aria-label',titles[key]+(stage?' Stage '+stage:'')+'. '+details.join('. '));
-  const minWidth=annual?Math.max(500,key==='yearBox'?130+data.years.length*104:140+data.years.length*65):key==='matrix'?132+data.labels.length*76:key==='shares'?800:Math.max(600,164+data.bars.length*100);
-  const height=annual?380+Math.max(0,Math.ceil(data.years.length/4)-1)*24:key==='matrix'?64+data.labels.length*44:key==='shares'?148+data.rows.length*106:392;
+  const minWidth=distribution?(key==='imr'?760:500):annual?Math.max(500,key==='yearBox'?130+data.years.length*104:140+data.years.length*65):key==='matrix'?132+data.labels.length*76:key==='shares'?800:Math.max(600,164+data.bars.length*100);
+  const height=distribution?(key==='imr'?590:380):annual?380+Math.max(0,Math.ceil(data.years.length/4)-1)*24:key==='matrix'?64+data.labels.length*44:key==='shares'?148+data.rows.length*106:392;
   let previous=0;
   function paint(){
    const width=Math.max(minWidth,box.clientWidth-2);
@@ -354,6 +421,104 @@
    ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x2,y2);ctx.strokeStyle=c;ctx.lineWidth=w;ctx.stroke();
   };
   const dot=(x,y,color,r=5)=>{ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fillStyle=color;ctx.fill()};
+
+
+  if(distributionKeys.includes(data.kind)){
+   const d=data,p=d.p,measure=UNIT[p],red='#bb3849',blue='#397fb5',orange='#c47c26',green='#16765f',grey='#89999a';
+   const left=77*unit,right=width-24*unit,footer=height-18*unit;
+   const val=v=>v==null?'N/A':String(+v.toPrecision(5));
+   const span=(values,includeZero=true)=>{
+    let lo=Math.min(...values,includeZero?0:Infinity),hi=Math.max(...values,includeZero?0:-Infinity);
+    if(!(hi>lo)){const pad=Math.max(Math.abs(hi)*.1,1e-6);lo-=pad;hi+=pad}
+    const raw=(hi-lo)/5,power=10**Math.floor(Math.log10(raw)),step=[1,2,2.5,5,10].find(v=>v*power>=raw)*power;
+    return {lo:Math.floor(lo/step+1e-10)*step,hi:Math.ceil(hi/step-1e-10)*step,step};
+   };
+   function dashed(x1,y1,x2,y2,c,pattern=[6,4]){ctx.save();ctx.setLineDash(pattern.map(v=>v*unit));line(x1,y1,x2,y2,c,1.8*unit);ctx.restore()}
+   function legend(items){
+    const w=(right-left)/items.length;
+    items.forEach(([label,c,pattern],i)=>{const x=left+i*w,y=19*unit;
+     if(pattern)dashed(x,y,x+19*unit,y,c,pattern);else line(x,y,x+19*unit,y,c,3*unit);
+     text(label,x+24*unit,y,12,ink,false,'left',w-26*unit);
+    });
+   }
+   function axisLabel(label,x,y){ctx.save();ctx.translate(x,y);ctx.rotate(-Math.PI/2);text(label,0,0,13,ink,true);ctx.restore()}
+   function yAxis(values,top,bottom,label,integer=false){
+    const b=span(values),Y=v=>bottom-(v-b.lo)/(b.hi-b.lo)*(bottom-top);
+    const step=integer?Math.max(1,b.step):b.step;
+    for(let i=0,v=b.lo;i<25&&v<=b.hi+step/100;v=b.lo+(++i)*step){
+     const y=Y(v);line(left,y,right,y,light);text(val(Math.abs(v)<step*1e-10?0:v),left-8*unit,y,12,muted,false,'right',left-13*unit);
+    }
+    line(left,top,left,bottom,muted);line(left,bottom,right,bottom,muted);
+    axisLabel(label,15*unit,(top+bottom)/2);
+    return Y;
+   }
+   function footerLine(message,y){text(message,left,y,12,ink,false,'left',right-left)}
+   if(d.kind==='histogram'){
+    const top=46*unit,bottom=height-84*unit;
+    legend([['At / below limit',green],['Above limit',red],['No limit',grey]]);
+    const total=b=>b.ok+b.over+b.unknown;
+    const Y=yAxis([0,...d.bins.map(total)],top,bottom,'Tests',true);
+    const low=d.bins[0].lo,high=d.bins.at(-1).hi,X=v=>left+(v-low)/(high-low)*(right-left);
+    d.bins.forEach(b=>{
+     let base=0;for(const [key,c] of [['ok',green],['over',red],['unknown',grey]]){
+      const size=b[key];if(size)rect(X(b.lo)+1,Y(base+size),Math.max(1,X(b.hi)-X(b.lo)-2),Y(base)-Y(base+size),c);base+=size;
+     }
+    });
+    const skip=Math.max(1,Math.ceil(d.bins.length/6));
+    for(let i=0;i<=d.bins.length;i++)if(i%skip===0||i===d.bins.length){
+     const v=i===d.bins.length?high:d.bins[i].lo;text(val(v),X(v),bottom+13*unit,11,muted,false,'center',Math.max(34,(right-left)/7));
+    }
+    if(d.limit!=null){dashed(X(d.limit),top,X(d.limit),bottom,red);text('Limit '+val(d.limit),Math.min(right-2*unit,X(d.limit)+5*unit),top-8*unit,11,red,true,X(d.limit)>right-85*unit?'right':'left',100*unit)}
+    text(p+' ('+measure+')',(left+right)/2,bottom+31*unit,13,ink,true);
+    footerLine(d.n+' tests · Modal bin: '+val(d.modal.lo)+'–'+val(d.modal.hi)+' ('+d.modalCount+') · Above limit: '+d.over,footer-19*unit);
+    footerLine(d.limit==null?'Colors use each test’s own limit; no common limit line.':'Colors reflect each test’s actual compliance; last bin includes right edge.',footer);
+   }else{
+    const N=d.rows.length,X=i=>left+(i-1)/Math.max(1,N-1)*(right-left);
+    function ticks(bottom,label){
+     const step=Math.max(1,Math.ceil((N-1)/8));
+     for(let i=1;i<=N;i+=step){if(N-i<step*.45&&i!==1)break;text(i,X(i),bottom+14*unit,12,muted)}
+     if(N>1)text(N,right,bottom+14*unit,12,muted);
+     if(label)text('Test sequence',(left+right)/2,bottom+32*unit,13,ink,true);
+    }
+    function series(rows,Y,outside){
+     let prev=null;
+     rows.forEach(r=>{
+      if(r.v==null){prev=null;return}
+      if(prev)line(X(prev.i),Y(prev.v),X(r.i),Y(r.v),green,1.6*unit);
+      dot(X(r.i),Y(r.v),outside?.(r.v)?red:green,(outside?.(r.v)?4.5:2.6)*unit);prev=r;
+     });
+    }
+    if(d.kind==='change'){
+     const top=46*unit,bottom=height-84*unit;
+     legend([[p,green],['Segment means',orange],['Legal limit',red,[6,4]]]);
+     const Y=yAxis([...d.rows.filter(r=>r.v!=null).map(r=>r.v),d.limit??0],top,bottom,p+' ('+measure+')');
+     if(d.limit!=null)dashed(left,Y(d.limit),right,Y(d.limit),red);
+     series(d.rows,Y);
+     if(d.split!=null){
+      const mid=X(d.split+.5);line(left,Y(d.before),mid,Y(d.before),orange,3*unit);line(mid,Y(d.after),right,Y(d.after),orange,3*unit);
+      dashed(mid,top,mid,bottom,ink,[2,3]);text('After test '+d.split,Math.min(mid+7*unit,right-4*unit),top+13*unit,12,ink,true,mid>right-100*unit?'right':'left',100*unit);
+     }
+     ticks(bottom,true);
+     footerLine(d.split==null?'No nonzero CUSUM candidate.':'Candidate after test '+d.split+' · Means: '+val(d.before)+' → '+val(d.after)+' '+measure,footer-19*unit);
+     footerLine('Exploratory CUSUM; at least 5 valid tests per segment. Not a significance test.',footer);
+    }else{
+     const top=50*unit,firstBottom=height*.43,secondTop=height*.51,secondBottom=height-83*unit;
+     legend([['Center line',blue],['Control limits',orange,[2,3]],['Legal limit (I)',red,[6,4]],['Outside control',red]]);
+     const Y=yAxis([...d.rows.filter(r=>r.v!=null).map(r=>r.v),d.upper,d.lower,d.limit??0],top,firstBottom,'I: '+p+' ('+measure+')');
+     const M=yAxis([...d.ranges.filter(r=>r.v!=null).map(r=>r.v),d.mrUpper,0],secondTop,secondBottom,'MR: |Change| ('+measure+')');
+     line(left,Y(d.center),right,Y(d.center),blue,2*unit);
+     [d.lower,d.upper].forEach(v=>dashed(left,Y(v),right,Y(v),orange,[2,3]));
+     if(d.limit!=null)dashed(left,Y(d.limit),right,Y(d.limit),red);
+     line(left,M(d.mr),right,M(d.mr),blue,2*unit);[0,d.mrUpper].forEach(v=>dashed(left,M(v),right,M(v),orange,[2,3]));
+     series(d.rows,Y,v=>v<d.lower||v>d.upper);series(d.ranges,M,v=>v>d.mrUpper);
+     ticks(firstBottom,false);ticks(secondBottom,true);
+     footerLine('I: CL '+val(d.center)+' · LCL '+val(d.lower)+' · UCL '+val(d.upper)+' · '+d.iSignals+' signals',footer-37*unit);
+     footerLine('MR: CL '+val(d.mr)+' · LCL 0 · UCL '+val(d.mrUpper)+' · '+d.mrSignals+' signals',footer-19*unit);
+     footerLine(d.n+' results / '+d.m+' adjacent ranges; missing values break the series. '+(d.n<20?'Preliminary limits.':'Limits estimated from selected tests.'),footer);
+    }
+   }
+   ctx.restore();return;
+  }
 
   if(data.kind==='trade'||data.kind==='yearBox'){
    const trade=data.kind==='trade',years=data.years,red='#b94754';
@@ -585,7 +750,7 @@
    ['temperature','humidity','pressure'].map(key=>{
     const id=key+'Environment';
     return card(0,key==='temperature'&&state[id+'Phase']==='mean'?titles.mean:titles[key],'',id,environmentControls(id));
-   }).join('')+'</div>'+insightCard('matrix')+'<div class="dashboard-grid" style="margin-top:24px">'+insightCard('trade')+insightCard('yearBox')+'</div>');
+   }).join('')+'</div>'+insightCard('matrix')+'<div class="dashboard-grid" style="margin-top:24px">'+insightCard('trade')+insightCard('yearBox')+insightCard('change')+insightCard('histogram')+insightCard('imr')+'</div>');
   return nav+section(5,card(5,titles.trend,'Combined only','timeTrend',pollutantSelect('trendPollutant',state.trendPollutant)+regressionSelect('forecastMethod',state.forecast),true));
  }
  // A4 PDF made locally from high-resolution report pages. No remote conversion.
@@ -678,6 +843,9 @@
    })));
    add(4,'trade',[{title:'NMHC vs NOx',insights:list=>[tradeData(list)]}]);
    add(4,'yearBox',[{title:'Solar Hijri years',insights:list=>[yearBoxData(list)]}]);
+   for(const [key,build] of [['change',changeData],['histogram',histogramData],['imr',imrData]]){
+    const p=state[key+'Pollutant'];add(4,key,[{title:p,insights:list=>[build(list,p)]}]);
+   }
   }
   return chapters.sort((a,b)=>a.number-b.number);
  }
@@ -891,7 +1059,7 @@
   const descriptions=[null,null,
    'Review test outcomes, limit exceedances by pollutant and emissions by driving cycle.',
    'Compare mass-normalized CO₂, grade trends and grade shares for both stages.',
-   'Explore emissions versus mileage, ambient conditions, pollutant trade-offs and yearly distributions.',
+   'Explore emission relationships, yearly distributions, change points and statistical control.',
    'Each forecast uses the model with the lowest rolling RMSE for that vehicle and pollutant.'];
   const snapshot={...state,vehicles:new Set(models)};
   await introduction(1,contents[0],[],'Review outcomes and the pass rate for the selected records.');
@@ -1184,7 +1352,7 @@
   sync();
   $('dfFrom').oninput=e=>{state.pendingFrom=e.target.value.trim()};$('dfTo').oninput=e=>{state.pendingTo=e.target.value.trim()};
   $('resetDashboardFilters').onclick=()=>{state.chapter=1;state.vehicles.clear();state.pendingVehicles.clear();state.from='';state.to='';state.pendingFrom='';state.pendingTo='';render()};
-  const controls={matrixPollutant:'matrixPollutant',phasePollutant:'phasePollutant',trendPollutant:'trendPollutant',mileagePollutant:'mileagePollutant',temperaturePollutant:'temperaturePollutant',ecuPollutant:'ecuPollutant',forecastMethod:'forecast',mileageForecastMethod:'mileageForecast',temperatureForecastMethod:'temperatureForecast',gradeForecastMethod:'gradeForecast',massForecastMethod:'massForecast',...Object.fromEntries(['temperatureEnvironment','humidityEnvironment','pressureEnvironment'].flatMap(id=>[[id+'Pollutant',id+'Pollutant'],[id+'Phase',id+'Phase'],[id+'Forecast',id+'Forecast']]))};
+  const controls={changePollutant:'changePollutant',histogramPollutant:'histogramPollutant',imrPollutant:'imrPollutant',matrixPollutant:'matrixPollutant',phasePollutant:'phasePollutant',trendPollutant:'trendPollutant',mileagePollutant:'mileagePollutant',temperaturePollutant:'temperaturePollutant',ecuPollutant:'ecuPollutant',forecastMethod:'forecast',mileageForecastMethod:'mileageForecast',temperatureForecastMethod:'temperatureForecast',gradeForecastMethod:'gradeForecast',massForecastMethod:'massForecast',...Object.fromEntries(['temperatureEnvironment','humidityEnvironment','pressureEnvironment'].flatMap(id=>[[id+'Pollutant',id+'Pollutant'],[id+'Phase',id+'Phase'],[id+'Forecast',id+'Forecast']]))};
   for(const [id,key] of Object.entries(controls)){if($(id))$(id).onchange=e=>{const top=window.scrollY;state[key]=e.target.value;render();requestAnimationFrame(()=>{$(id)?.focus({preventScroll:true});window.scrollTo(0,top)})}}
  }
  function draw(list){chartRenderer(state).draw(list)}
@@ -1495,6 +1663,9 @@
   showInsight('matrix',correlations(list,state.matrixPollutant));
   showInsight('trade',tradeData(list));
   showInsight('yearBox',yearBoxData(list));
+  showInsight('change',changeData(list,state.changePollutant));
+  showInsight('histogram',histogramData(list,state.histogramPollutant));
+  showInsight('imr',imrData(list,state.imrPollutant));
   scatterByVehicle('mileageRelation',dateSorted,state.mileagePollutant,r=>r.mileage,'Mileage (km)',state.mileageForecast);
   if(state.vehicles.size===1){environmentChart('temperatureEnvironment',dateSorted,'temp1','temp2','°C');environmentChart('humidityEnvironment',dateSorted,'humidity1','humidity2','g/kg dry air');environmentChart('pressureEnvironment',dateSorted,'pressure1','pressure2','mbar');}
  }
