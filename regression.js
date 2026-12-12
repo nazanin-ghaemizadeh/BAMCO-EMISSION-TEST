@@ -1,6 +1,6 @@
 /* Fits use centered/scaled x values and never combine records from different vehicles. */
 (function(root){'use strict';
- const labels={linear:'Linear regression',nonlinear:'Nonlinear regression (quadratic)',last3:'Last 3 points (linear)'};
+ const labels={linear:'Linear regression',nonlinear:'Nonlinear regression (quadratic)'};
  // Two-sided Student t critical value, computed through the regularized beta CDF.
  function logGamma(z){const c=[676.5203681218851,-1259.1392167224028,771.32342877765313,-176.61502916214059,12.507343278686905,-.13857109526572012,9.984369578019572e-6,1.5056327351493116e-7];if(z<.5)return Math.log(Math.PI)-Math.log(Math.sin(Math.PI*z))-logGamma(1-z);z--;let a=.99999999999980993;for(let i=0;i<c.length;i++)a+=c[i]/(z+i+1);const t=z+7.5;return .5*Math.log(2*Math.PI)+(z+.5)*Math.log(t)-t+Math.log(a);}
  function betaFraction(a,b,x){const tiny=1e-300,eps=3e-14;let c=1,d=1-(a+b)*x/(a+1);if(Math.abs(d)<tiny)d=tiny;d=1/d;let h=d;for(let m=1;m<=200;m++){const m2=2*m;let aa=m*(b-m)*x/((a+m2-1)*(a+m2));d=1+aa*d;if(Math.abs(d)<tiny)d=tiny;c=1+aa/c;if(Math.abs(c)<tiny)c=tiny;d=1/d;h*=d*c;aa=-(a+m)*(a+b+m)*x/((a+m2)*(a+m2+1));d=1+aa*d;if(Math.abs(d)<tiny)d=tiny;c=1+aa/c;if(Math.abs(c)<tiny)c=tiny;d=1/d;const delta=d*c;h*=delta;if(Math.abs(delta-1)<eps)break;}return h;}
@@ -9,8 +9,7 @@
  function t975(df){if(tCache.has(df))return tCache.get(df);let low=0,high=16;const cdf=t=>1-.5*beta(df/(df+t*t),df/2,.5);while(cdf(high)<.975)high*=2;for(let i=0;i<70;i++){const mid=(low+high)/2;if(cdf(mid)<.975)low=mid;else high=mid;}const value=(low+high)/2;tCache.set(df,value);return value;}
  function fit(input,method='linear'){
   let points=input.filter(p=>p.x!=null&&p.y!=null&&Number.isFinite(p.x)&&Number.isFinite(p.y));
-  if(method==='last3')points=points.slice(-3);
-  const degree=method==='nonlinear'?2:1,required=method==='last3'?3:degree+1;
+  const degree=method==='nonlinear'?2:1,required=degree+1;
   if(points.length<required)return {error:'Requires '+required+' valid points.',n:points.length};
   if(new Set(points.map(p=>p.x)).size<degree+1)return {error:'Requires '+(degree+1)+' distinct x values.',n:points.length};
   const center=points.reduce((s,p)=>s+p.x,0)/points.length,scale=Math.max(...points.map(p=>Math.abs(p.x-center)));
@@ -36,7 +35,6 @@
  // Two-sided Pearson t test, expressed using the regularized beta function.
  function analyze(input,method){
   let a=input.filter(p=>Number.isFinite(p.x)&&Number.isFinite(p.y));
-  if(method==='last3')a=a.slice(-3);
   const model=fit(a,method),n=a.length,out={...model,n};
   if(n<2||a.every(p=>p.x===a[0].x)||a.every(p=>p.y===a[0].y))return out;
   const mean=k=>a.reduce((s,p)=>s+p[k],0)/n;
