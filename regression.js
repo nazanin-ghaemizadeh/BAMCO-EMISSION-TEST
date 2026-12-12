@@ -33,5 +33,22 @@
   }
   return {n:points.length,df,predictionInterval,predict,r2:sst>1e-14?1-sse/sst:1,min:Math.min(...points.map(p=>p.x)),max:Math.max(...points.map(p=>p.x)),method};
  }
- const api={fit,labels};if(typeof module==='object')module.exports=api;root.EmissionRegression=api;
+ // Two-sided Pearson t test, expressed using the regularized beta function.
+ function analyze(input,method){
+  let a=input.filter(p=>Number.isFinite(p.x)&&Number.isFinite(p.y));
+  if(method==='last3')a=a.slice(-3);
+  const model=fit(a,method),n=a.length,out={...model,n};
+  if(n<2||a.every(p=>p.x===a[0].x)||a.every(p=>p.y===a[0].y))return out;
+  const mean=k=>a.reduce((s,p)=>s+p[k],0)/n;
+  const x=mean('x'),y=mean('y');
+  let xx=0,yy=0,xy=0;
+  for(const p of a){xx+=(p.x-x)**2;yy+=(p.y-y)**2;xy+=(p.x-x)*(p.y-y)}
+  out.r=Math.max(-1,Math.min(1,xy/Math.sqrt(xx*yy)));
+  if(n>=3)out.p=beta(1-out.r**2,(n-2)/2,.5);
+  // Overall F test of both slopes, df=(2,n-3).
+  if(method==='nonlinear'&&model.df>0)out.modelP=beta(1-model.r2,model.df/2,1);
+  return out;
+ }
+ const api={fit,labels,analyze};if(typeof module==='object')module.exports=api;root.EmissionRegression=api;
 })(typeof globalThis==='undefined'?this:globalThis);
+
