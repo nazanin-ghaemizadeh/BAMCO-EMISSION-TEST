@@ -58,10 +58,10 @@
    const limits=new Set(rows.map(row=>row[i].limit));
    return limits.size>1?'Per test':rows[0]?.[i].limit?gasNumber(rows[0][i].limit):'—';
   });
-  const scale=rows.reduce((m,row)=>Math.max(m,...row.map(c=>Math.abs(c.pct||0))),100);
+  const scale=100;
   rows.forEach(row=>row.forEach((c,i)=>{
    c.local=headers[i]==='Per test'?'Limit '+(c.limit?gasNumber(c.limit):'—'):'';
-   c.width=50*Math.abs(c.pct||0)/scale;
+   c.width=50*Math.min(scale,Math.abs(c.pct||0))/scale;
   }));
   return {rows,headers,scale};
  }
@@ -79,7 +79,7 @@
  function resultIcon(key){
   return '<span role="img" aria-label="'+key+'" title="'+key+'" style="display:inline-block;width:28px;height:28px;vertical-align:middle;line-height:0">'+resultIcons[key].replace('<svg ','<svg width="28" height="28" ')+'</span>';
  }
- const pageSize=10;
+ const pageSize=5;
  function bindCompliancePages(){
   const pager=$('compliancePages');
   if(!pager?.querySelector)return;
@@ -114,9 +114,9 @@
    '<th scope="col" style="color:#696969;width:1%;text-align:left;padding-right:20px">Test ID</th><th scope="col" style="color:#696969;width:1%;text-align:left;padding-left:4px;padding-right:23px">Test Date</th>'+
    '<th scope="col" style="color:#696969;width:1%;text-align:center;padding:8px 65px 8px 12px">Result</th>'+
    data.headers.map(h=>'<th title="Legal limit">'+h+'</th>').join('')+
-   '</tr></thead><tbody>'+rows+'</tbody></table><div class="delta-key"><span>More than 20% below</span><span>Within 20% below or at limit</span><span>Above limit</span><span>No result / limit</span><span>Legal limit (0%)</span></div></div>'+
-   '<div class="compliance-footer"><div>Bar scale &nbsp; −'+fmt(data.scale,2)+'% &nbsp; | &nbsp; 0% &nbsp; | &nbsp; +'+fmt(data.scale,2)+'%</div>'+
-   (list.length>pageSize?'<nav id="compliancePages" aria-label="Test pages"><button type="button" class="prev" disabled>‹ Previous</button><span aria-live="polite">1–'+pageSize+' of '+list.length+'</span><button type="button" class="next">Next ›</button></nav>':'')+'</div></article>';
+   '</tr></thead><tbody>'+rows+'</tbody></table><div class="delta-key"><span>More than 20% below</span><span>Within 20% below or at limit</span><span>Above limit</span><span>No result / limit</span></div></div>'+
+   '<div class="compliance-footer">'+
+   (list.length>pageSize?'<nav id="compliancePages" aria-label="Test pages"><button type="button" class="prev" disabled>Previous</button><span aria-live="polite">1–'+pageSize+' of '+list.length+'</span><button type="button" class="next">Next</button></nav>':'')+'</div></article>';
  }
  function regressionSelect(id,current){return '<label class="chart-control">Prediction<select id="'+id+'">'+Object.entries(window.EmissionRegression.labels).map(([key,label])=>'<option value="'+key+'" '+(key===current?'selected':'')+'>'+label+'</option>').join('')+'</select></label>'}
  function environmentControls(id){return pollutantSelect(id+'Pollutant',state[id+'Pollutant']||'CO2')+'<label class="chart-control">Cycle<select id="'+id+'Phase"><option value="p1" '+(state[id+'Phase']==='p1'?'selected':'')+'>Urban</option><option value="p2" '+(state[id+'Phase']==='p2'?'selected':'')+'>Extra Urban</option>'+(id==='temperatureEnvironment'?'<option value="mean" '+(state[id+'Phase']==='mean'?'selected':'')+'>Mean</option>':'')+'</select></label>'+regressionSelect(id+'Forecast',state[id+'Forecast'])}
