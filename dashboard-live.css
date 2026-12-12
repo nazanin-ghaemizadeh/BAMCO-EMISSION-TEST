@@ -70,7 +70,7 @@
 }
 
 /* Dashboard chapters */
-.chapter-nav{position:sticky;top:var(--workspace-top,0px);z-index:3;display:flex;gap:6px;overflow-x:auto;background:#fff;border:1px solid #dce8e1;border-radius:13px;padding:7px;box-shadow:0 6px 16px #173f3b0d}
+.chapter-nav{position:static;display:flex;gap:6px;overflow-x:auto;background:#fff;border:1px solid #dce8e1;border-radius:13px;padding:7px;box-shadow:0 6px 16px #173f3b0d}
 .chapter-nav button{flex:1 0 auto;display:flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;min-height:40px;padding:8px 14px;border:0;border-radius:9px;background:transparent;color:#225c4b;font:inherit;font-weight:bold;cursor:pointer}
 .chapter-nav button:hover,.chapter-nav button:focus-visible{background:#e7f4ee;color:#16543d}
 .report-section>.dashboard-section-title{display:flex;align-items:center;gap:9px;line-height:1.35}
@@ -111,12 +111,18 @@
 
 
 /* Keep the original masthead and toolbar dimensions from register.css. */
-.workspace-header{position:sticky;top:0;z-index:8;display:flow-root;background:#f1f7f5}
+.workspace-header{position:static;display:flow-root;background:transparent}
 .workspace-header .workspace-nav{position:static}
 .register-panel{overflow:clip}
-.register-table thead th{position:sticky;top:var(--workspace-top,0px);z-index:2;background:#f0f6f2}
-html{scroll-padding-top:calc(var(--workspace-top,0px) + 60px)}
+.register-table thead th{position:sticky;top:0;z-index:2;background:#f0f6f2}
+
 #testDialog .dialog-header{position:sticky;top:0;z-index:2;flex-shrink:0}
 .report-section>.dashboard-section-title .chapter-emblem svg{width:34px;height:34px}
 .report-section .chapter-emblem{background:var(--tint);box-shadow:0 3px 8px #183c4014}
 .chapter-nav svg,.metric-symbol svg{flex-shrink:0}
+
+#backToTop{position:fixed;left:calc(16px + env(safe-area-inset-left,0px));bottom:calc(20px + env(safe-area-inset-bottom,0px));z-index:12;display:grid;place-items:center;width:46px;height:46px;box-sizing:border-box;padding:0;border-radius:50%;border:2px solid white;color:white;background:linear-gradient(145deg,#288769,#145944);box-shadow:0 4px 14px #143c3540;cursor:pointer}
+#backToTop[hidden]{display:none}
+#backToTop:hover{background:#124d40}
+#backToTop:focus-visible{outline:3px solid #22826b;outline-offset:3px}
+@media print{#backToTop{display:none}}
