@@ -129,7 +129,7 @@
    '<button type="button" role="tab" id="chapterTab'+n+'" aria-selected="'+(n===state.chapter)+'" aria-controls="reportChapter" tabindex="'+(n===state.chapter?0:-1)+'" data-chapter="'+n+'">'+chapterIcon(n)+chaptersUI[n][0]+'</button>').join('')+'</nav>';
   if(state.chapter===1)return nav+section(1,overviewCards(list));
   if(state.chapter===2){
-  const panels='<div class="cycle-scroll" tabindex="0" role="region" aria-label="Driving cycles" aria-describedby="cycle-legend"><div class="dashboard-unit-chart" style="min-width:'+Math.max(300,list.length*56+75)+'px"><div class="chart-box"><canvas id="groupedCycles"></canvas></div></div></div><div class="cycle-legend" id="cycle-legend">'+cycleSpecs.map(([key,label])=>'<span><i aria-hidden="true" style="background:'+PHASE_COLORS[key]+'"></i>'+label+'</span>').join('')+'</div>';
+  const panels='<div class="dashboard-unit-chart"><div class="chart-box"><canvas id="groupedCycles"></canvas></div></div><div class="cycle-scroll" id="cycleScroll" tabindex="0" role="region" aria-label="Scroll through tests" aria-controls="groupedCycles" hidden><div></div></div><div class="cycle-legend" id="cycle-legend">'+cycleSpecs.map(([key,label])=>'<span><i aria-hidden="true" style="background:'+PHASE_COLORS[key]+'"></i>'+label+'</span>').join('')+'</div>';
   const cycles='<article class="dashboard-card wide"><div class="dashboard-card-head"><div><h3>'+titles.cycles+'</h3></div><div class="dashboard-card-actions">'+pollutantSelect('phasePollutant',state.phasePollutant)+'</div></div><div class="dashboard-unit-grid">'+panels+'</div></article>';
   return nav+section(2,'<div class="dashboard-grid">'+heatmapHTML(list)+cycles+'</div>');
   }
@@ -626,6 +626,40 @@
   const chart=new Chart($(id),config);charts.push(chart);return chart;
  }
  function meta(r,p){return {id:r.id,date:r.date,vehicle:r.model,category:r.category,pollutant:p,limit:p?limitValue(r,p):null}}
+ function cycleWindow(labels,series){
+  const rail=$('cycleScroll');
+  let start=0,count=0;
+  return {id:'cycleWindow',
+   beforeUpdate(chart){
+    const visible=Math.min(labels.length,Math.max(1,Math.floor((chart.width-76)/56)));
+    if(!visible)return;
+    const last=labels.length-visible;
+    if(count!==visible){
+     count=visible;
+     start=Math.min(start,last);
+     rail.hidden=!last;
+     rail.firstElementChild.style.width=(100*labels.length/count)+'%';
+     rail.scrollLeft=last?start*(rail.scrollWidth-rail.clientWidth)/last:0;
+    }
+    chart.data.labels=labels.slice(start,start+count);
+    chart.data.datasets.forEach((d,i)=>{
+     d.data=series[i].data.slice(start,start+count);
+     d.meta=series[i].meta.slice(start,start+count);
+    });
+    rail.onscroll=()=>{
+     const range=rail.scrollWidth-rail.clientWidth;
+     const next=range>0?Math.max(0,Math.min(last,Math.round(rail.scrollLeft*last/range))):0;
+     if(next===start)return;
+     start=next;
+     chart.setActiveElements([]);
+     chart.tooltip?.setActiveElements([],{x:0,y:0});
+     chart.update('none');
+    };
+   },
+   beforeDestroy(){rail.onscroll=null},
+   tick(value){return start+Number(value)+1}
+  };
+ }
  function thinBars(id,list,p){
   const limits=list.map(r=>limitValue(r,p));
   const datasets=cycleSpecs.map(([key,title])=>({
@@ -634,12 +668,11 @@
    maxBarThickness:28,categoryPercentage:.60,barPercentage:.96
   }));
   const max=Math.max(0,...datasets.flatMap(d=>d.data.filter(v=>v!=null)),...limits.filter(v=>v!=null));
-  const x={grid:{display:false}};
-  {
-   x.ticks={autoSkip:true,maxRotation:0,callback:value=>Number(value)+1};
-  }
-  return make(id,'bar',list.map(r=>r.id),datasets,UNIT[p],{
-   showLegend:!!frame,showTicks:true,cycleTooltip:true,plugins:[limitLines(list.map((r,i)=>({value:limits[i],category:r.category})),UNIT[p])],
+  const labels=list.map(r=>r.id);
+  const viewport=frame?null:cycleWindow(labels,datasets);
+  const x={grid:{display:false},ticks:{autoSkip:!!frame,maxRotation:0,callback:viewport?viewport.tick:value=>Number(value)+1}};
+  return make(id,'bar',labels,datasets,UNIT[p],{
+   showLegend:!!frame,showTicks:true,cycleTooltip:true,plugins:[...(viewport?[viewport]:[]),limitLines(list.map((r,i)=>({value:limits[i],category:r.category})),UNIT[p])],
    scales:{x,y:{beginAtZero:true,suggestedMax:max?max*1.18:undefined,title:{display:true,text:p+' ('+UNIT[p]+')'},grid:{color:'#e7eeea'}}},
    options:{layout:{padding:{top:12,bottom:8}}}
   });
