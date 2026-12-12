@@ -38,7 +38,7 @@
  }
  function selectionLabel(){return [...state.pendingVehicles].join(', ')||'Select a vehicle'}
  function vehiclePicker(){
-  return '<div class="dashboard-vehicle-control"><span id="dashboardVehicleLabel" class="dashboard-vehicle-label">Commercial Name · Same class only (M1 / N1)</span><details class="dashboard-multi-select"><summary><strong id="dashboardVehicleValue">'+esc(selectionLabel())+'</strong></summary><div class="vehicle-options">'+models().map(v=>'<label><input type="checkbox" data-vehicle="'+esc(v)+'" '+(state.pendingVehicles.has(v)?'checked':'')+'>'+esc(v)+' · '+esc(categoryOf(v)||'Unknown class')+'</label>').join('')+'</div></details></div>';
+  return '<div class="dashboard-vehicle-control"><span id="dashboardVehicleLabel" class="dashboard-vehicle-label">Commercial Name</span><details class="dashboard-multi-select"><summary><strong id="dashboardVehicleValue">'+esc(selectionLabel())+'</strong></summary><div class="vehicle-options">'+models().map(v=>'<label><input type="checkbox" data-vehicle="'+esc(v)+'" '+(state.pendingVehicles.has(v)?'checked':'')+'>'+esc(v)+' · '+esc(categoryOf(v)||'Unknown class')+'</label>').join('')+'</div></details></div>';
  }
  function distanceCell(record,p){
   const result=phaseValue(record,p),limit=limitValue(record,p),unit=UNIT[p];
