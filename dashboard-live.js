@@ -129,7 +129,7 @@
    '<button type="button" role="tab" id="chapterTab'+n+'" aria-selected="'+(n===state.chapter)+'" aria-controls="reportChapter" tabindex="'+(n===state.chapter?0:-1)+'" data-chapter="'+n+'">'+chapterIcon(n)+chaptersUI[n][0]+'</button>').join('')+'</nav>';
   if(state.chapter===1)return nav+section(1,overviewCards(list));
   if(state.chapter===2){
-  const panels='<div style="overflow-x:auto;min-width:0;padding:3px"><div class="dashboard-unit-chart" style="min-width:'+Math.max(300,list.length*42+75)+'px"><div class="chart-box"><canvas id="groupedCycles"></canvas></div></div></div>';
+  const panels='<div style="overflow-x:auto;min-width:0;padding:3px"><div class="dashboard-unit-chart" style="min-width:'+Math.max(300,list.length*56+75)+'px"><div class="chart-box"><canvas id="groupedCycles"></canvas></div></div></div>';
   const cycles='<article class="dashboard-card wide"><div class="dashboard-card-head"><div><h3>'+titles.cycles+'</h3></div><div class="dashboard-card-actions">'+pollutantSelect('phasePollutant',state.phasePollutant)+'</div></div><div class="dashboard-unit-grid">'+panels+'</div></article>';
   return nav+section(2,'<div class="dashboard-grid">'+heatmapHTML(list)+cycles+'</div>');
   }
@@ -609,7 +609,7 @@
   if(type!=='scatter'&&!extra.showTicks){scales.x??={};scales.x.ticks={...scales.x.ticks,display:false}}
   const font={family:'Times New Roman',size:12};for(const axis of Object.values(scales)){if(!axis||typeof axis!=='object')continue;axis.ticks={...axis.ticks,font:{...font,...axis.ticks?.font}};axis.title={...(axis.title||{}),font}}
   const config={type,data:{labels,datasets:datasets.map((d,i)=>({borderWidth:2,tension:.22,pointRadius:type==='scatter'?4:3,backgroundColor:d.backgroundColor||COLORS[i%COLORS.length],borderColor:d.borderColor||COLORS[i%COLORS.length],...d}))},options:{responsive:true,maintainAspectRatio:false,animation:false,devicePixelRatio:Math.min(window.devicePixelRatio||1,1.5),events:extra.showTicks?['mousemove','mouseout','click','touchstart']:['click'],interaction:extra.showTicks?{mode:'index',axis:'x',intersect:false}:{mode:'nearest',intersect:true},plugins:{legend:{onClick:()=>{},display:extra.showLegend!==false,position:'bottom',labels:{usePointStyle:true,boxWidth:8,font}},tooltip:{filter:item=>!item.dataset.regression,backgroundColor:'#173b38',padding:11,cornerRadius:8,titleFont:font,bodyFont:font,callbacks:{
-   title(items){const item=items[0];if(extra.cycleTooltip){const m=item?.dataset.meta?.[item.dataIndex];return [m?.id||item?.label,m?.date].filter(Boolean).join('  ·  ')}return item?.dataset.meta?.[item.dataIndex]?.id||item?.label||''},
+   title(items){const item=items[0];if(extra.cycleTooltip){const m=item?.dataset.meta?.[item.dataIndex];return [m?.id||item?.label,m?.date].filter(Boolean)}return item?.dataset.meta?.[item.dataIndex]?.id||item?.label||''},
    label(c){
     if(extra.cycleTooltip)return fmt(c.parsed.y,5);
     const meta=c.dataset.meta?.[c.dataIndex],lines=[c.dataset.label+': '+(id.startsWith('gradeChart')&&state.vehicles.size>1?[...EmissionGrades.grades,'Above G+'][c.parsed.y]:fmt(c.parsed.y,5))+(unit?' '+unit:'')];
@@ -631,7 +631,7 @@
   const datasets=cycleSpecs.map(([key,title])=>({
    label:title,data:list.map(r=>phaseValue(r,p,key)),meta:list.map(r=>meta(r,p)),
    backgroundColor:PHASE_COLORS[key],borderColor:PHASE_COLORS[key],borderWidth:1,
-   maxBarThickness:24,categoryPercentage:.65,barPercentage:.94
+   maxBarThickness:28,categoryPercentage:.60,barPercentage:.96
   }));
   const max=Math.max(0,...datasets.flatMap(d=>d.data.filter(v=>v!=null)),...limits.filter(v=>v!=null));
   const x={grid:{display:false}};
