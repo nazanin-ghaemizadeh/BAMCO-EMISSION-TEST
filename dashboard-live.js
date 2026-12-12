@@ -274,16 +274,24 @@
   const dateSorted=chronological(list),vehicleNames=[...new Set(dateSorted.map(r=>r.model))];
   drawMass(dateSorted);
   drawGrades(list);drawTrend(list);
-  if(state.vehicles.size>1)return;  scatterByVehicle('mileageRelation',dateSorted,state.mileagePollutant,r=>r.mileage,'Mileage (km)',state.mileageForecast);scatterByVehicle('temperatureRelation',dateSorted,state.temperaturePollutant,r=>r.temperature,'Mean ambient temperature (°C)',state.temperatureForecast);
+  if(state.vehicles.size>1)return;  scatterByVehicle('mileageRelation',dateSorted,state.mileagePollutant,r=>r.mileage,'Mileage (km)','km',state.mileageForecast);scatterByVehicle('temperatureRelation',dateSorted,state.temperaturePollutant,r=>r.temperature,'Mean ambient temperature (°C)','°C',state.temperatureForecast);
   if(state.vehicles.size===1){environmentChart('temperatureEnvironment',dateSorted,'temp1','temp2','°C');environmentChart('humidityEnvironment',dateSorted,'humidity1','humidity2','g/kg dry air');environmentChart('pressureEnvironment',dateSorted,'pressure1','pressure2','mbar');}
  }
- function scatterByVehicle(id,list,p,xValue,xLabel,method){
+ function scatterByVehicle(id,list,p,xValue,xLabel,yUnit,method){
   const notes=[],datasets=[...state.vehicles].flatMap((vehicle,i)=>{
    const records=list.filter(r=>r.model===vehicle&&xValue(r)!=null&&phaseValue(r,p)!=null),points=records.map(r=>({x:xValue(r),y:phaseValue(r,p)})),color=COLORS[i%COLORS.length];
    const measured={label:vehicle,data:points,backgroundColor:color,borderColor:color,meta:records.map(r=>meta(r,p))};
    return [measured,...predictionSeries(points,method,vehicle,vehicle,xLabel,undefined,notes)];
   });
-  make(id,'scatter',[],datasets,UNIT[p],{scales:{x:{type:'linear',title:{display:true,text:xLabel}},y:{beginAtZero:true,title:{display:true,text:p+' ('+UNIT[p]+')'}}}});fitNote(id,notes);
+  // Keep the original pollutant regression. Transpose all plotted series together.
+  for(const dataset of datasets){
+   dataset.data=dataset.data.map(point=>({...point,x:point.y,y:point.x}));
+  }
+  make(id,'scatter',[],datasets,yUnit,{scales:{
+   x:{type:'linear',beginAtZero:true,title:{display:true,text:'Combined '+p+' ('+UNIT[p]+')'}},
+   y:{type:'linear',title:{display:true,text:xLabel}}
+  }});
+  fitNote(id,notes);
  }
  function environmentChart(id,list,k1,k2,unit){
   const key=state[id+'Phase']==='p2'?k2:k1,label=state[id+'Phase']==='p2'?'Extra Urban':'Urban',color=state[id+'Phase']==='p2'?'#4f82a5':'#206c56'; 
