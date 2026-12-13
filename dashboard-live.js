@@ -909,48 +909,68 @@
   }).filter(Boolean);
   return {vehicles};
  }
- function aiPanel(list){
-  return `<article lang="en" dir="ltr" style="background:white;border:1px solid #d5e6df;border-radius:18px;padding:clamp(16px,3vw,32px);color:#163f3a;box-shadow:0 6px 20px #163f3a08">
-   <div style="font-size:23px;font-weight:bold;overflow-wrap:anywhere">${esc([...state.vehicles].join(' · '))}</div>
-   <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin:17px 0;padding-top:16px;border-top:1px solid #deebe7">
-   <div style="flex:1 1 270px;line-height:1.55;font-size:17px">How can we improve the CO₂ grade and pass the next emissions test?<br><small style="color:#536e69">Only vehicle names, dates and dashboard summaries are sent to OpenAI.</small></div>
-   <button type="button" id="runDashboardAI" style="background:#156a56;border:0;border-radius:10px;padding:14px 20px;color:white;font: bold 16px 'Times New Roman';cursor:pointer">✦ Analyze Dashboard</button></div>
-   <div id="dashboardAIResult" role="status" aria-live="polite"></div></article>`;
+ const defaultEngineeringPrompt=`Review the filtered dashboard for each vehicle. Prioritize practical steps to pass the next emissions test and improve Stage 1 and Stage 2 CO₂ grades.
+
+1. Check any registered pass above a combined limit against the source report and units. Keep recorded verdicts separate from measured exceedances.
+2. Rank risks by exceedance rate, severity and recent trends. Cite counts, denominators and units. Compare urban and extra-urban results without applying combined limits to individual cycles.
+3. For each stage, use the latest valid CO₂ reading and its own next-grade threshold. Quantify the gap in g/km when possible. If already at grade A, focus on repeatability.
+4. Propose controlled tests changing one factor at a time. Specify what to hold constant, what to measure and a measurable acceptance criterion. Check for trade-offs with other pollutants.
+5. Flag small samples, missing data and uncertain hypotheses. Correlations do not prove causes. Use forecasts only as supporting evidence.
+
+Return a short English action table, highest priority first. Aim for 3–5 rows and include every selected vehicle.`;
+ let promptDraft=defaultEngineeringPrompt;
+ function aiPanel(){
+  return `<article lang="en" dir="ltr" id="aiReview" style="background:white;border:1px solid #d5e6df;border-radius:18px;padding:clamp(15px,3vw,32px);color:#163f3a;box-shadow:0 6px 20px #163f3a08">
+  <style>
+  #aiReview button{font:bold 16px 'Times New Roman';border-radius:10px;padding:11px 17px;cursor:pointer}
+  #aiReview button:disabled{opacity:.55;cursor:default}
+  #aiReview textarea{box-sizing:border-box;width:100%;height:220px;resize:vertical;min-height:110px;font:16px/1.5 'Times New Roman';background:#f8fbfa;color:#173c36;padding:15px;border:1px solid #cfe2dc;border-radius:12px}
+  #aiReview textarea:focus{outline:2px solid #429575}
+  #aiReview table{border-collapse:separate;border-spacing:0;width:100%;table-layout:fixed;font:16px/1.45 'Times New Roman';border-radius:12px;overflow:hidden;border:1px solid #dbe8e4;color:#24463e}
+  #aiReview th,#aiReview td{text-align:left;vertical-align:top;padding:13px 10px;overflow-wrap:anywhere;white-space:normal;border:0}
+  #aiReview th{background:#185949;color:white}
+  #aiReview tr:nth-child(even){background:#f2f8f6}
+  #aiReview td:first-child span{display:inline-block;padding:3px 8px;border-radius:12px;font-weight:bold}
+  @media(max-width:850px){#aiReview table,#aiReview tbody,#aiReview tr{display:block;width:auto}#aiReview thead{position:absolute;clip-path:inset(100%);width:1px;height:1px;overflow:hidden}#aiReview td{display:grid;grid-template-columns:31% minmax(0,1fr);justify-items:start;padding:7px 10px}#aiReview td:before{content:attr(data-label);font-weight:bold;color:#17624f}#aiReview tr{padding:9px 0;border-top:2px solid #c7e4dc}}
+  </style>
+  <div style="font-size:23px;font-weight:bold;border-bottom:1px solid #dfebe6;padding-bottom:17px;overflow-wrap:anywhere">${esc([...state.vehicles].join(' · '))}</div>
+  <div style="display:flex;align-items:center;justify-content:space-between;margin:12px 0;gap:8px;flex-wrap:wrap"><label for="aiPrompt" style="font-size:18px;font-weight:bold">Engineering prompt</label><button type="button" id="aiReset" style="background:#edf6f1;color:#176650;border:0">↺ Restore default</button></div>
+  <textarea id="aiPrompt" maxlength="4000" required></textarea>
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:12px"><small style="font-size:14px;color:#516b65;flex:1 1 240px">Your prompt, vehicle names, dates and filtered dashboard summaries will be sent to OpenAI.</small><button type="button" id="runDashboardAI" style="background:#156a56;border:0;color:white">✦ Analyze Dashboard</button></div>
+  <div id="dashboardAIResult" aria-live="polite"></div></article>`;
  }
- function localAdvice(v){
-  const prefix=state.vehicles.size>1?v.model+' · ':'';
-  const targets=v.latestGrades.map(t=>'Stage '+t.stage+' '+t.grade+(t.next?' → '+t.next+' at ≤ '+t.target+' g/km':' (highest grade)'));
-  const risks=Object.entries(v.pollutants).filter(([,p])=>p.over).sort((a,b)=>b[1].passOver-a[1].passOver||b[1].over-a[1].over);
-  const [gas,p]=risks[0]||[];
-  const grade=targets.length?targets.join('. ')+'. '+(v.latestGrades.some(t=>t.next)?'Compare urban and extra-urban CO₂ under matched conditions. Retest after one efficiency change.':'Repeat under matched conditions to confirm the grade.'):'Record combined CO₂ and stage thresholds for the latest test before setting a target.';
-  const compliance=p?(p.passOver?'Verify '+gas+' units and the original report for '+p.passOver+' recorded pass(es) above the limit. ':'')+gas+' exceeded the limit in '+p.over+' of '+p.assessedLimits+' readings. Repeat the combined test under matched conditions.':Object.values(v.pollutants).some(p=>p.assessedLimits)?'No exceedance in comparable readings. Check missing results and confirm all applicable limits on the next test.':'Record the regulated pollutant readings and limits before assessing compliance.';
-  return {grade:prefix+grade,compliance:prefix+compliance};
+ function actionTable(rows){
+  const cols=[['priority','Priority',10],['vehicle','Vehicle',12],['focus','Focus',12],['evidence','Evidence',20],['action','Recommended action',25],['verification','Verification',21]];
+  return '<h3 style="margin:24px 0 12px;color:#155f50">✦ GPT improvement plan</h3><table aria-label="GPT improvement plan"><thead><tr>'+cols.map(([,label,w])=>'<th scope="col" style="width:'+w+'%">'+label+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+cols.map(([k,label])=>{
+   const style=r.priority==='High'?'#ffebea;color:#a93240':r.priority==='Medium'?'#fff1d2;color:#8f5706':'#dcf4ea;color:#12654f';
+   return '<td data-label="'+label+'">'+(k==='priority'?'<span style="background:'+style+'">'+esc(r[k])+'</span>':esc(r[k]))+'</td>';
+  }).join('')+'</tr>').join('')+'</tbody></table>';
  }
  function bindAI(list){
-  const button=$('runDashboardAI'),out=$('dashboardAIResult');if(!button)return;
+  const button=$('runDashboardAI'),out=$('dashboardAIResult'),input=$('aiPrompt'),reset=$('aiReset');if(!button)return;
+  input.value=promptDraft;
   const central=window.BamcoCentral;
-  if(state.preview||!central?.ready()){button.disabled=true;out.textContent='Sign in through Task Management to analyze your dashboard.';return}
+  if(state.preview||!central?.ready()){button.disabled=reset.disabled=input.disabled=true;out.textContent='Sign in through Task Management to analyze your dashboard.';return}
   const snapshot=dashboardSnapshot(list),scope=JSON.stringify([central.user()?.id,state.from,state.to,snapshot]);
-  const advice=snapshot.vehicles.map(localAdvice);
   function paint(job){
-   if(!out.isConnected||job.scope!==scope)return;
-   button.disabled=job.busy;button.style.opacity=job.busy?'.65':'1';
+   if(!out.isConnected||job.scope!==scope||job!==lastAI)return;
+   input.readOnly=reset.disabled=!!job.busy;
+   button.disabled=!!job.busy||!input.value.trim();
    button.textContent=job.busy?'Analyzing…':job.error?'↻ Retry analysis':job.result?'↻ Refresh analysis':'✦ Analyze Dashboard';
-   const cards=[['grade','Improve CO₂ Grade','↗','#126754','#eaf7f1'],['compliance','Pass the Emissions Test','✓','#245986','#eff6fd']];
-   out.innerHTML='<div style="font-size:14px;font-weight:bold;color:'+(job.error?'#9b5121':'#49645f')+';margin:12px 0">'+esc(job.busy?'Connecting to OpenAI…  ·  Dashboard checks shown below':job.result?'✦ GPT analysis':(job.error?job.error+' · ':'')+'Dashboard checks')+'</div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:14px">'+cards.map(([key,title,icon,color,bg])=>
-    '<div style="background:'+bg+';padding:20px;border-radius:14px;line-height:1.55;font-size:16px;overflow-wrap:anywhere"><strong style="font-size:18px;color:'+color+'"><span style="display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;background:'+color+';color:white;margin-right:8px">'+icon+'</span>'+title+'</strong>'+
-    (job.result?[job.result]:advice).map(row=>'<div style="margin-top:11px">'+esc(row[key])+'</div>').join('')+'</div>').join('')+'</div>';
+   out.innerHTML=job.busy?'<p role="status">Analyzing your dashboard with GPT…</p>':job.error?'<p role="alert" style="color:#a3363d">'+esc(job.error)+'</p>':job.result?actionTable(job.result):'';
   }
   if(lastAI?.scope!==scope)lastAI={scope};
   lastAI.paint=paint;paint(lastAI);
+  input.oninput=()=>{promptDraft=input.value;paint(lastAI={scope,paint})};
+  reset.onclick=()=>{input.value=defaultEngineeringPrompt;input.oninput();input.focus()};
   button.onclick=async()=>{
    if(button.disabled)return;
    const job=lastAI={scope,busy:true,paint};paint(job);
    let timer;
    try{
-    const response=await Promise.race([central.request('emission-dashboard-analysis',{method:'POST',body:snapshot}),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('timeout')),55000)})]);
-    if(!response?.grade||!response.compliance)throw Error(response?.error||'incomplete');
-    job.result=response;
+    const response=await Promise.race([central.request('emission-dashboard-analysis',{method:'POST',body:{...snapshot,prompt:input.value.trim()}}),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('timeout')),55000)})]);
+    if(!Array.isArray(response?.actions)||!response.actions.length||!response.actions.every(r=>['priority','vehicle','focus','evidence','action','verification'].every(k=>typeof r?.[k]==='string'&&r[k].trim())))throw Error(response?.error||'incomplete');
+    job.result=response.actions;
    }catch(e){
     let code=e.message;try{code=JSON.parse(code).error}catch{}
     job.error=({configuration:'OpenAI key missing on server',key:'OpenAI key rejected',wait:'Please retry in 15 seconds',permission:'Emission dashboard permission required',session:'Reopen from Task Management',size:'Select fewer vehicles',model:'Check OpenAI model access',quota:'OpenAI API quota exhausted',timeout:'Connection timed out',incomplete:'Incomplete GPT response',provider:'OpenAI request declined',unavailable:'Analysis service unavailable'})[code]||'Connection failed. Reopen from Task Management and retry';
@@ -2113,7 +2133,7 @@
  function rootWaiting(){const root=$('dashboardPanel');if(!root||state.loaded)return;root.innerHTML='<div class="dashboard-loading" role="status"><strong>Dashboard is waiting for an authorized database session.</strong><p>Open Emission Test from BAMCO Task Management to load live records.</p><div class="waiting-actions"><a class="btn primary" href="https://nazanin-ghaemizadeh.github.io/BAMCO-TASK-MANAGEMENT/" target="_blank" rel="noopener noreferrer">Open Task Management</a><button class="btn" id="previewDashboard" type="button">Preview with sample record</button></div></div>';if($('previewDashboard'))$('previewDashboard').onclick=()=>{state.rows=[normalize(structuredClone(window.BAMCO_R83_SAMPLE))];state.loaded=true;state.preview=true;render()}}
  function activate(name){const dashboard=name==='dashboard';$('dashboardPanel').hidden=!dashboard;$('registerPanel').hidden=dashboard;$('pageNotice').hidden=dashboard;$('createTest').hidden=dashboard;$('dashboardTab').classList.toggle('is-active',dashboard);$('registerTab').classList.toggle('is-active',!dashboard);$('dashboardTab').toggleAttribute('aria-current',dashboard);$('registerTab').toggleAttribute('aria-current',!dashboard);if(dashboard){if(state.loaded){if(!rendered)render();refresh()}else if(window.BamcoCentral?.ready())refresh(true);else rootWaiting()}}
  $('dashboardTab').onclick=()=>activate('dashboard');$('registerTab').onclick=()=>activate('register');
- window.addEventListener('bamco:central-ready',()=>refresh(true));window.addEventListener('bamco:emission-tests-updated',()=>refresh(true));window.addEventListener('bamco:central-locked',event=>{document.getElementById('insightDetailsDialog')?.remove();document.getElementById('reportOptionsDialog')?.close();if(!$('dashboardPanel').hidden&&!state.preview)$('dashboardPanel').innerHTML='<div class="dashboard-loading">'+esc(event.detail?.message||'Database connection is unavailable.')+'</div>'});
+ window.addEventListener('bamco:central-ready',()=>refresh(true));window.addEventListener('bamco:emission-tests-updated',()=>refresh(true));window.addEventListener('bamco:central-locked',event=>{lastAI=null;promptDraft=defaultEngineeringPrompt;document.getElementById('insightDetailsDialog')?.remove();document.getElementById('reportOptionsDialog')?.close();if(!$('dashboardPanel').hidden&&!state.preview)$('dashboardPanel').innerHTML='<div class="dashboard-loading">'+esc(event.detail?.message||'Database connection is unavailable.')+'</div>'});
  setInterval(()=>{if(document.visibilityState==='visible'&&!$('dashboardPanel').hidden&&window.BamcoCentral?.ready())refresh()},60000);
  if(window.BamcoCentral?.ready())refresh(true);
 }());
