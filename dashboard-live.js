@@ -133,7 +133,8 @@
   ['Compliance','Emission Performance & Compliance','M12 2L3 6v6q0 6 9 10 9-4 9-10V6Z M8 12l3 3 5-6'],
   ['Energy','CO₂ Performance & Energy Efficiency','M14 2L4 14h7l-1 8 10-13h-7Z'],
   ['Engineering','Engineering Relationships','M3 19L20 4 M3 8h4v4H3z M15 14h4v4h-4z'],
-  ['Forecasting','Emission Trends & Forecasting','M3 3v18h18 M6 16l5-6 4 3 7-9 M16 4h6v6']
+  ['Forecasting','Emission Trends & Forecasting','M3 3v18h18 M6 16l5-6 4 3 7-9 M16 4h6v6'],
+  ['AI Insights','AI Dashboard Analysis','M12 2L22 12 12 22 2 12Z']
  ];
  const titles={
   shares:'CO₂ Grade Distribution',pareto:'Pareto Chart of Emission Limit Exceedances',matrix:'Emission Correlation Matrix',
@@ -855,7 +856,7 @@
   };
   return '<svg aria-hidden="true" viewBox="0 0 40 40" width="'+size+'" height="'+size+'" stroke="#254155" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+shapes[kind]+'</svg>';
  }
- function chapterIcon(n){return mascot(['','car','shield','battery','flask','crystal'][n],22)}
+ function chapterIcon(n){if(n===6)return '<span aria-hidden="true" style="font-size:21px;color:#efa731">✦</span>';return mascot(['','car','shield','battery','flask','crystal'][n],22)}
  function section(n,html){
   return '<section class="dashboard-section report-section" role="tabpanel" tabindex="0" aria-labelledby="chapterTab'+n+'" id="reportChapter" data-section="'+n+'"><h2 class="dashboard-section-title"><span class="chapter-emblem">'+chapterIcon(n)+'</span><span>'+esc(chaptersUI[n][1])+'</span></h2>'+html+'</section>';
  }
@@ -864,11 +865,93 @@
   return '<div class="dashboard-kpis">'+metrics(list).map(([label,v,hint],i)=>
    '<div class="dashboard-kpi" title="'+esc(hint||label)+'"><div class="metric-symbol">'+mascot(badges[i],34)+'</div><span>'+label+'</span><strong>'+v+'</strong></div>').join('')+'</div>';
  }
+ let lastAI=null;
+ function dashboardSnapshot(list){
+  const round=x=>Number.isFinite(x)?+x.toPrecision(5):null;
+  const avg=arr=>{const a=arr.filter(Number.isFinite);return a.length?round(a.reduce((s,v)=>s+v,0)/a.length):null};
+  const outcome=r=>window.EmissionRegisterMath?.result(r);
+  const vehicles=[...state.vehicles].map(model=>{
+   const rows=list.filter(r=>r.model===model).sort((a,b)=>a.date.localeCompare(b.date,'en')||a.id.localeCompare(b.id,'en'));
+   if(!rows.length)return null;
+   const result=metrics(rows),assessed=rows.filter(r=>['Pass','Fail'].includes(outcome(r)));
+   const pollutants={},mismatch=new Set(),above=new Set();
+   const forecast=values=>{
+    const points=values.map((y,i)=>({x:i+1,y})).filter(d=>Number.isFinite(d.y));
+    const {best,scores,count}=EmissionRegression.compare(points);
+    if(!best.length)return null;
+    const estimate=EmissionRegression.analyze(points,best[0]).predict(values.length+1);
+    return {winner:EmissionRegression.labels[best[0]],rollingRMSE:round(scores[best[0]]),validationTests:count,next:estimate>=0?round(estimate):null};
+   };
+   for(const p of ALL){
+    const values=rows.map(r=>phaseValue(r,p)),valid=values.filter(Number.isFinite);
+    if(!valid.length)continue;
+    const limits=new Set();let assessedLimits=0,over=0,passOver=0,peak=-Infinity,peakDate;
+    rows.forEach((r,i)=>{
+     const v=values[i],limit=limitValue(r,p);
+     if(!Number.isFinite(v))return;
+     if(v>peak){peak=v;peakDate=r.date}
+     if(!(limit>0))return;
+     assessedLimits++;limits.add(limit);
+     if(v>limit){above.add(i);over++;if(outcome(r)==='Pass'){mismatch.add(i);passOver++}}
+    });
+    const m=correlations(rows,p),environment={};
+    if(m)m.labels.slice(1).forEach((label,i)=>{const c=m.cells[0][i+1];if(c.r!=null)environment[label]={pearson:round(c.r),n:c.n,significant:c.mark?c.mark==='✓':null}});
+    pollutants[p]={unit:UNIT[p],combinedN:valid.length,mean:avg(valid),peak,peakDate,limits:[...limits],assessedLimits,over,passOver,
+     urbanMean:avg(rows.map(r=>phaseValue(r,p,'p1'))),extraUrbanMean:avg(rows.map(r=>phaseValue(r,p,'p2'))),
+     recent10Mean:valid.length>=10?avg(valid.slice(-10)):null,previous10Mean:valid.length>=20?avg(valid.slice(-20,-10)):null,
+     environment,forecast:forecast(values)};
+   }
+   const grades=gradeShares(rows,[model]);
+   return {model,category:rows[0].category,firstDate:rows[0].date,lastDate:rows.at(-1).date,tests:rows.length,pass:result[1][1],fail:result[2][1],unknown:result[3][1],passRate:result[4][1],
+    last10AssessedPasses:assessed.length>=10?assessed.slice(-10).filter(r=>outcome(r)==='Pass').length:null,
+    testsWithAnyExceedance:above.size,registeredPassWithExceedance:mismatch.size,pollutants,
+    meanCO2PerKg:avg(rows.map(co2Mass)),gradeCounts:grades?.rows.map(r=>({stage:r.stage,counts:Object.fromEntries(grades.grades.map((g,i)=>[g,r.counts[i]]))}))};
+  }).filter(Boolean);
+  return {vehicles};
+ }
+ function aiPanel(list){
+  return '<article style="border:1px solid #d5e6df;border-radius:18px;background:white;padding:clamp(16px,3vw,34px);max-width:1020px;margin:auto">'+
+   '<div style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap"><strong style="font-size:19px;color:#16483e;overflow-wrap:anywhere">'+esc([...state.vehicles].join(' · '))+'　 /　'+list.length+' tests</strong><button type="button" id="runDashboardAI" style="border:0;border-radius:10px;padding:13px 22px;background:#156a56;color:white;font:bold 16px Georgia;cursor:pointer">✦ Analyze Dashboard</button></div>'+
+   '<p dir="rtl" style="font:14px/2 Tahoma,sans-serif;color:#45635e">با زدن دکمه، نام مدل‌ها، تاریخ‌ها و خلاصهٔ عددی همهٔ بخش‌ها برای تحلیل به OpenAI ارسال می‌شود. شناسهٔ آزمون و شمارهٔ شاسی ارسال نمی‌شوند.</p>'+
+   '<div id="dashboardAIResult" role="status" dir="rtl" style="font:15px/2.1 Tahoma,sans-serif;white-space:pre-wrap;overflow-wrap:anywhere;color:#173e38;padding:18px;border-radius:12px;background:#eff8f5">برای بررسی روندها، مغایرت‌ها و اولویت‌های مهندسی، تحلیل را اجرا کنید.</div></article>';
+ }
+ function bindAI(list){
+  const button=$('runDashboardAI'),out=$('dashboardAIResult');if(!button)return;
+  const central=window.BamcoCentral;
+  if(state.preview||!central?.ready()){button.disabled=true;out.textContent='تحلیل فقط پس از ورود از سامانهٔ مدیریت عملیات فعال می‌شود.';return}
+  const snapshot=dashboardSnapshot(list);
+  const highlights=document.createElement('div');
+  highlights.dir='rtl';
+  highlights.style.cssText='font:14px/2 Tahoma,sans-serif;margin:12px 0;white-space:pre-line;color:#22594e';
+  highlights.textContent=snapshot.vehicles.map(v=>{
+   const counts=Object.entries(v.pollutants).filter(([,p])=>p.over).sort((a,b)=>b[1].over-a[1].over);
+   const main=counts.length?'بیشترین تعداد عبور از حد برای '+counts[0][0]+' با '+counts[0][1].over+' مورد از '+counts[0][1].assessedLimits+' اندازه‌گیری.':'';
+   return v.model+'  •  '+v.tests+' آزمون  •  نرخ قبولی '+v.passRate+'  •  '+v.unknown+' نامشخص\n'+main+(v.registeredPassWithExceedance?'  ⚠ '+v.registeredPassWithExceedance+' آزمون با نتیجهٔ قبول و مقدار ترکیبی بالاتر از حد نیاز به بررسی دارد.':'');
+  }).join('\n\n');
+  out.before(highlights);
+  const scope=JSON.stringify([central.user()?.id,state.from,state.to,[...state.vehicles]]);
+  const rows=state.rows;
+  function paint(job){
+   if(rows!==state.rows||scope!==job.scope)return;
+   button.disabled=job.busy;button.style.opacity=job.busy?'.55':'1';
+   out.textContent=job.text;
+  }
+  if(lastAI?.rows===rows&&lastAI.scope===scope){paint(lastAI);lastAI.paint=paint}
+  button.onclick=async()=>{
+   const job=lastAI={scope,rows,busy:true,paint,text:'در حال تحلیل نتایج انتخاب‌شده…'};paint(job);
+   try{
+    const response=await central.request('emission-dashboard-analysis',{method:'POST',body:snapshot});
+    job.text=response.text||({configuration:'کلید OpenAI در سرور تنظیم نشده است.',wait:'۱۵ ثانیه صبر کنید و دوباره تلاش کنید.',quota:'ظرفیت درخواست‌های OpenAI را بررسی کنید.',provider:'سرویس OpenAI درخواست را نپذیرفت. تنظیمات مدل و کلید را بررسی کنید.'}[response.error]||'پاسخ کامل دریافت نشد. دوباره تلاش کنید.');
+   }catch{job.text='تحلیل دریافت نشد. اتصال و دسترسی حساب را بررسی کنید.'}
+   finally{job.busy=false;job.paint(job)}
+  };
+ }
  function sectionsHTML(list){
-  const available=state.vehicles.size===1?[1,2,3,4,5]:[1,3,5];
+  const available=state.vehicles.size===1?[1,2,3,4,5,6]:[1,3,5,6];
   if(!available.includes(state.chapter))state.chapter=1;
   const nav='<nav class="chapter-nav" role="tablist" aria-label="Report chapters">'+available.map(n=>
    '<button type="button" role="tab" id="chapterTab'+n+'" aria-selected="'+(n===state.chapter)+'" aria-controls="reportChapter" tabindex="'+(n===state.chapter?0:-1)+'" data-chapter="'+n+'">'+chapterIcon(n)+chaptersUI[n][0]+'</button>').join('')+'</nav>';
+  if(state.chapter===6)return nav+section(6,aiPanel(list));
   if(state.chapter===1)return nav+section(1,overviewCards(list));
   if(state.chapter===2){
   const panels='<div class="dashboard-unit-chart cycle-panel"><div class="chart-box"><canvas id="groupedCycles"></canvas></div><div class="cycle-legend" id="cycle-legend">'+cycleSpecs.map(([key,label])=>'<span><i aria-hidden="true" style="background:'+PHASE_COLORS[key]+'"></i>'+label+'</span>').join('')+'</div></div><input type="range" class="chart-scroll" id="cycleScroll" min="0" max="0" value="0" step="1" aria-label="Scroll through tests" aria-controls="groupedCycles" hidden>';
@@ -1950,6 +2033,7 @@
  }
  function draw(list){
   clearCharts();
+  if(state.chapter===6)return bindAI(list);
   if(state.chapter===1)return;
   if(state.chapter===2){
    const pareto=exceedancePareto(list);
