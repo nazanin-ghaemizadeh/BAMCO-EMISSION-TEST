@@ -905,45 +905,56 @@
    return {model,category:rows[0].category,firstDate:rows[0].date,lastDate:rows.at(-1).date,tests:rows.length,pass:result[1][1],fail:result[2][1],unknown:result[3][1],passRate:result[4][1],
     last10AssessedPasses:assessed.length>=10?assessed.slice(-10).filter(r=>outcome(r)==='Pass').length:null,
     testsWithAnyExceedance:above.size,registeredPassWithExceedance:mismatch.size,pollutants,
-    meanCO2PerKg:avg(rows.map(co2Mass)),gradeCounts:grades?.rows.map(r=>({stage:r.stage,counts:Object.fromEntries(grades.grades.map((g,i)=>[g,r.counts[i]]))}))};
+    latestGrades:[1,2].flatMap(stage=>{const t=EmissionGrades.evaluate(rows.at(-1),stage);if(t.error)return [];const i=[...EmissionGrades.grades,"Above G+"].indexOf(t.grade);return [{stage,grade:t.grade,co2:t.co2,next:EmissionGrades.grades[i-1]||null,target:t.values[i-1]??null}]}),meanCO2PerKg:avg(rows.map(co2Mass)),gradeCounts:grades?.rows.map(r=>({stage:r.stage,counts:Object.fromEntries(grades.grades.map((g,i)=>[g,r.counts[i]]))}))};
   }).filter(Boolean);
   return {vehicles};
  }
  function aiPanel(list){
-  return '<article style="border:1px solid #d5e6df;border-radius:18px;background:white;padding:clamp(16px,3vw,34px);max-width:1020px;margin:auto">'+
-   '<div style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap"><strong style="font-size:19px;color:#16483e;overflow-wrap:anywhere">'+esc([...state.vehicles].join(' · '))+'　 /　'+list.length+' tests</strong><button type="button" id="runDashboardAI" style="border:0;border-radius:10px;padding:13px 22px;background:#156a56;color:white;font:bold 16px Georgia;cursor:pointer">✦ Analyze Dashboard</button></div>'+
-   '<p dir="rtl" style="font:14px/2 Tahoma,sans-serif;color:#45635e">با زدن دکمه، نام مدل‌ها، تاریخ‌ها و خلاصهٔ عددی همهٔ بخش‌ها برای تحلیل به OpenAI ارسال می‌شود. شناسهٔ آزمون و شمارهٔ شاسی ارسال نمی‌شوند.</p>'+
-   '<div id="dashboardAIResult" role="status" dir="rtl" style="font:15px/2.1 Tahoma,sans-serif;white-space:pre-wrap;overflow-wrap:anywhere;color:#173e38;padding:18px;border-radius:12px;background:#eff8f5">برای بررسی روندها، مغایرت‌ها و اولویت‌های مهندسی، تحلیل را اجرا کنید.</div></article>';
+  return `<article lang="en" dir="ltr" style="background:white;border:1px solid #d5e6df;border-radius:18px;padding:clamp(16px,3vw,32px);color:#163f3a;box-shadow:0 6px 20px #163f3a08">
+   <div style="font-size:23px;font-weight:bold;overflow-wrap:anywhere">${esc([...state.vehicles].join(' · '))}</div>
+   <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin:17px 0;padding-top:16px;border-top:1px solid #deebe7">
+   <div style="flex:1 1 270px;line-height:1.55;font-size:17px">How can we improve the CO₂ grade and pass the next emissions test?<br><small style="color:#536e69">Only vehicle names, dates and dashboard summaries are sent to OpenAI.</small></div>
+   <button type="button" id="runDashboardAI" style="background:#156a56;border:0;border-radius:10px;padding:14px 20px;color:white;font: bold 16px 'Times New Roman';cursor:pointer">✦ Analyze Dashboard</button></div>
+   <div id="dashboardAIResult" role="status" aria-live="polite"></div></article>`;
+ }
+ function localAdvice(v){
+  const prefix=state.vehicles.size>1?v.model+' · ':'';
+  const targets=v.latestGrades.map(t=>'Stage '+t.stage+' '+t.grade+(t.next?' → '+t.next+' at ≤ '+t.target+' g/km':' (highest grade)'));
+  const risks=Object.entries(v.pollutants).filter(([,p])=>p.over).sort((a,b)=>b[1].passOver-a[1].passOver||b[1].over-a[1].over);
+  const [gas,p]=risks[0]||[];
+  const grade=targets.length?targets.join('. ')+'. '+(v.latestGrades.some(t=>t.next)?'Compare urban and extra-urban CO₂ under matched conditions. Retest after one efficiency change.':'Repeat under matched conditions to confirm the grade.'):'Record combined CO₂ and stage thresholds for the latest test before setting a target.';
+  const compliance=p?(p.passOver?'Verify '+gas+' units and the original report for '+p.passOver+' recorded pass(es) above the limit. ':'')+gas+' exceeded the limit in '+p.over+' of '+p.assessedLimits+' readings. Repeat the combined test under matched conditions.':Object.values(v.pollutants).some(p=>p.assessedLimits)?'No exceedance in comparable readings. Check missing results and confirm all applicable limits on the next test.':'Record the regulated pollutant readings and limits before assessing compliance.';
+  return {grade:prefix+grade,compliance:prefix+compliance};
  }
  function bindAI(list){
   const button=$('runDashboardAI'),out=$('dashboardAIResult');if(!button)return;
   const central=window.BamcoCentral;
-  if(state.preview||!central?.ready()){button.disabled=true;out.textContent='تحلیل فقط پس از ورود از سامانهٔ مدیریت عملیات فعال می‌شود.';return}
-  const snapshot=dashboardSnapshot(list);
-  const highlights=document.createElement('div');
-  highlights.dir='rtl';
-  highlights.style.cssText='font:14px/2 Tahoma,sans-serif;margin:12px 0;white-space:pre-line;color:#22594e';
-  highlights.textContent=snapshot.vehicles.map(v=>{
-   const counts=Object.entries(v.pollutants).filter(([,p])=>p.over).sort((a,b)=>b[1].over-a[1].over);
-   const main=counts.length?'بیشترین تعداد عبور از حد برای '+counts[0][0]+' با '+counts[0][1].over+' مورد از '+counts[0][1].assessedLimits+' اندازه‌گیری.':'';
-   return v.model+'  •  '+v.tests+' آزمون  •  نرخ قبولی '+v.passRate+'  •  '+v.unknown+' نامشخص\n'+main+(v.registeredPassWithExceedance?'  ⚠ '+v.registeredPassWithExceedance+' آزمون با نتیجهٔ قبول و مقدار ترکیبی بالاتر از حد نیاز به بررسی دارد.':'');
-  }).join('\n\n');
-  out.before(highlights);
-  const scope=JSON.stringify([central.user()?.id,state.from,state.to,[...state.vehicles]]);
-  const rows=state.rows;
+  if(state.preview||!central?.ready()){button.disabled=true;out.textContent='Sign in through Task Management to analyze your dashboard.';return}
+  const snapshot=dashboardSnapshot(list),scope=JSON.stringify([central.user()?.id,state.from,state.to,snapshot]);
+  const advice=snapshot.vehicles.map(localAdvice);
   function paint(job){
-   if(rows!==state.rows||scope!==job.scope)return;
-   button.disabled=job.busy;button.style.opacity=job.busy?'.55':'1';
-   out.textContent=job.text;
+   if(!out.isConnected||job.scope!==scope)return;
+   button.disabled=job.busy;button.style.opacity=job.busy?'.65':'1';
+   button.textContent=job.busy?'Analyzing…':job.error?'↻ Retry analysis':job.result?'↻ Refresh analysis':'✦ Analyze Dashboard';
+   const cards=[['grade','Improve CO₂ Grade','↗','#126754','#eaf7f1'],['compliance','Pass the Emissions Test','✓','#245986','#eff6fd']];
+   out.innerHTML='<div style="font-size:14px;font-weight:bold;color:'+(job.error?'#9b5121':'#49645f')+';margin:12px 0">'+esc(job.busy?'Connecting to OpenAI…  ·  Dashboard checks shown below':job.result?'✦ GPT analysis':(job.error?job.error+' · ':'')+'Dashboard checks')+'</div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:14px">'+cards.map(([key,title,icon,color,bg])=>
+    '<div style="background:'+bg+';padding:20px;border-radius:14px;line-height:1.55;font-size:16px;overflow-wrap:anywhere"><strong style="font-size:18px;color:'+color+'"><span style="display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;background:'+color+';color:white;margin-right:8px">'+icon+'</span>'+title+'</strong>'+
+    (job.result?[job.result]:advice).map(row=>'<div style="margin-top:11px">'+esc(row[key])+'</div>').join('')+'</div>').join('')+'</div>';
   }
-  if(lastAI?.rows===rows&&lastAI.scope===scope){paint(lastAI);lastAI.paint=paint}
+  if(lastAI?.scope!==scope)lastAI={scope};
+  lastAI.paint=paint;paint(lastAI);
   button.onclick=async()=>{
-   const job=lastAI={scope,rows,busy:true,paint,text:'در حال تحلیل نتایج انتخاب‌شده…'};paint(job);
+   if(button.disabled)return;
+   const job=lastAI={scope,busy:true,paint};paint(job);
+   let timer;
    try{
-    const response=await central.request('emission-dashboard-analysis',{method:'POST',body:snapshot});
-    job.text=response.text||({configuration:'کلید OpenAI در سرور تنظیم نشده است.',wait:'۱۵ ثانیه صبر کنید و دوباره تلاش کنید.',quota:'ظرفیت درخواست‌های OpenAI را بررسی کنید.',provider:'سرویس OpenAI درخواست را نپذیرفت. تنظیمات مدل و کلید را بررسی کنید.'}[response.error]||'پاسخ کامل دریافت نشد. دوباره تلاش کنید.');
-   }catch{job.text='تحلیل دریافت نشد. اتصال و دسترسی حساب را بررسی کنید.'}
-   finally{job.busy=false;job.paint(job)}
+    const response=await Promise.race([central.request('emission-dashboard-analysis',{method:'POST',body:snapshot}),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('timeout')),55000)})]);
+    if(!response?.grade||!response.compliance)throw Error(response?.error||'incomplete');
+    job.result=response;
+   }catch(e){
+    let code=e.message;try{code=JSON.parse(code).error}catch{}
+    job.error=({configuration:'OpenAI key missing on server',key:'OpenAI key rejected',wait:'Please retry in 15 seconds',permission:'Emission dashboard permission required',session:'Reopen from Task Management',size:'Select fewer vehicles',model:'Check OpenAI model access',quota:'OpenAI API quota exhausted',timeout:'Connection timed out',incomplete:'Incomplete GPT response',provider:'OpenAI request declined',unavailable:'Analysis service unavailable'})[code]||'Connection failed. Reopen from Task Management and retry';
+   }finally{clearTimeout(timer);job.busy=false;job.paint(job)}
   };
  }
  function sectionsHTML(list){
