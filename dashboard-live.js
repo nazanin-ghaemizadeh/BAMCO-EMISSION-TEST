@@ -924,8 +924,13 @@ Return a short English action table, highest priority first. Aim for 3–5 rows 
   <style>
   #aiReview button{font:bold 16px 'Times New Roman';border-radius:10px;padding:11px 17px;cursor:pointer}
   #aiReview button:disabled{opacity:.55;cursor:default}
-  #aiReview textarea{box-sizing:border-box;width:100%;height:220px;resize:vertical;min-height:110px;font:16px/1.5 'Times New Roman';background:#f8fbfa;color:#173c36;padding:15px;border:1px solid #cfe2dc;border-radius:12px}
-  #aiReview textarea:focus{outline:2px solid #429575}
+  #aiReview .prompt-editor{margin:18px 0 16px;border:1px solid #cfe2dc;background:#fff;border-radius:16px;box-shadow:0 4px 14px #143d3408;overflow:hidden;transition:border-color .2s,box-shadow .2s}
+  #aiReview .prompt-editor:focus-within{border-color:#2d8a70;box-shadow:0 0 0 3px #2688691a}
+  #aiReview .prompt-editor label{display:flex;align-items:center;gap:10px;font:bold 17px 'Times New Roman';color:#165746;background:linear-gradient(110deg,#e6f5ee,#f6fbf9);border-bottom:1px solid #dcece5;padding:11px 17px;cursor:text}
+  #aiReview .prompt-editor svg{background:#166a55;color:white;padding:7px;border-radius:10px;width:32px;height:32px;box-sizing:border-box}
+  #aiReview textarea{display:block;box-sizing:border-box;width:100%;height:clamp(230px,34vh,350px);resize:vertical;min-height:130px;font:16px/1.65 'Times New Roman';background:linear-gradient(#fbfefc,#fff);color:#22433d;padding:15px clamp(14px,2vw,24px);border:0;outline:none;border-radius:0;scrollbar-width:thin;scrollbar-color:#75ae9c #eff7f3;caret-color:#147156}
+  #aiReview textarea,#aiReview .action-copy{text-align:justify;text-align-last:left;hyphens:auto}
+  #aiReview .action-copy{display:block;width:100%;min-width:0}
   #aiReview table{border-collapse:separate;border-spacing:0;width:100%;table-layout:fixed;font:16px/1.45 'Times New Roman';border-radius:12px;overflow:hidden;border:1px solid #dbe8e4;color:#24463e}
   #aiReview th,#aiReview td{text-align:left;vertical-align:top;padding:13px 10px;overflow-wrap:anywhere;white-space:normal;border:0}
   #aiReview th{background:#185949;color:white}
@@ -934,27 +939,27 @@ Return a short English action table, highest priority first. Aim for 3–5 rows 
   @media(max-width:850px){#aiReview table,#aiReview tbody,#aiReview tr{display:block;width:auto}#aiReview thead{position:absolute;clip-path:inset(100%);width:1px;height:1px;overflow:hidden}#aiReview td{display:grid;grid-template-columns:31% minmax(0,1fr);justify-items:start;padding:7px 10px}#aiReview td:before{content:attr(data-label);font-weight:bold;color:#17624f}#aiReview tr{padding:9px 0;border-top:2px solid #c7e4dc}}
   </style>
   <div style="font-size:23px;font-weight:bold;border-bottom:1px solid #dfebe6;padding-bottom:17px;overflow-wrap:anywhere">${esc([...state.vehicles].join(' · '))}</div>
-  <div style="display:flex;align-items:center;justify-content:space-between;margin:12px 0;gap:8px;flex-wrap:wrap"><label for="aiPrompt" style="font-size:18px;font-weight:bold">Engineering prompt</label><button type="button" id="aiReset" style="background:#edf6f1;color:#176650;border:0">↺ Restore default</button></div>
-  <textarea id="aiPrompt" maxlength="4000" required></textarea>
+  <div class="prompt-editor"><label for="aiPrompt"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-7M17 3a2.8 2.8 0 0 1 4 4L11 17l-5 1 1-5zM15 5l4 4"/></svg>Engineering prompt</label>
+  <textarea id="aiPrompt" maxlength="4000" required></textarea></div>
   <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:12px"><small style="font-size:14px;color:#516b65;flex:1 1 240px">Your prompt, vehicle names, dates and filtered dashboard summaries will be sent to OpenAI.</small><button type="button" id="runDashboardAI" style="background:#156a56;border:0;color:white">✦ Analyze Dashboard</button></div>
   <div id="dashboardAIResult" aria-live="polite"></div></article>`;
  }
  function actionTable(rows){
-  const cols=[['priority','Priority',10],['vehicle','Vehicle',12],['focus','Focus',12],['evidence','Evidence',20],['action','Recommended action',25],['verification','Verification',21]];
+  const cols=[['priority','Priority',10],['focus','Focus',14],['evidence','Evidence',23],['action','Recommended action',29],['verification','Verification',24]];
   return '<h3 style="margin:24px 0 12px;color:#155f50">✦ GPT improvement plan</h3><table aria-label="GPT improvement plan"><thead><tr>'+cols.map(([,label,w])=>'<th scope="col" style="width:'+w+'%">'+label+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+cols.map(([k,label])=>{
    const style=r.priority==='High'?'#ffebea;color:#a93240':r.priority==='Medium'?'#fff1d2;color:#8f5706':'#dcf4ea;color:#12654f';
-   return '<td data-label="'+label+'">'+(k==='priority'?'<span style="background:'+style+'">'+esc(r[k])+'</span>':esc(r[k]))+'</td>';
+   return '<td data-label="'+label+'">'+(k==='priority'?'<span style="background:'+style+'">'+esc(r[k])+'</span>':k==='focus'?(state.vehicles.size>1?'<strong>'+esc(r.vehicle)+'</strong><br>':'')+esc(r[k]):'<span class="action-copy">'+esc(r[k])+'</span>')+'</td>';
   }).join('')+'</tr>').join('')+'</tbody></table>';
  }
  function bindAI(list){
-  const button=$('runDashboardAI'),out=$('dashboardAIResult'),input=$('aiPrompt'),reset=$('aiReset');if(!button)return;
+  const button=$('runDashboardAI'),out=$('dashboardAIResult'),input=$('aiPrompt');if(!button)return;
   input.value=promptDraft;
   const central=window.BamcoCentral;
-  if(state.preview||!central?.ready()){button.disabled=reset.disabled=input.disabled=true;out.textContent='Sign in through Task Management to analyze your dashboard.';return}
+  if(state.preview||!central?.ready()){button.disabled=input.disabled=true;out.textContent='Sign in through Task Management to analyze your dashboard.';return}
   const snapshot=dashboardSnapshot(list),scope=JSON.stringify([central.user()?.id,state.from,state.to,snapshot]);
   function paint(job){
    if(!out.isConnected||job.scope!==scope||job!==lastAI)return;
-   input.readOnly=reset.disabled=!!job.busy;
+   input.readOnly=!!job.busy;
    button.disabled=!!job.busy||!input.value.trim();
    button.textContent=job.busy?'Analyzing…':job.error?'↻ Retry analysis':job.result?'↻ Refresh analysis':'✦ Analyze Dashboard';
    out.innerHTML=job.busy?'<p role="status">Analyzing your dashboard with GPT…</p>':job.error?'<p role="alert" style="color:#a3363d">'+esc(job.error)+'</p>':job.result?actionTable(job.result):'';
@@ -962,7 +967,6 @@ Return a short English action table, highest priority first. Aim for 3–5 rows 
   if(lastAI?.scope!==scope)lastAI={scope};
   lastAI.paint=paint;paint(lastAI);
   input.oninput=()=>{promptDraft=input.value;paint(lastAI={scope,paint})};
-  reset.onclick=()=>{input.value=defaultEngineeringPrompt;input.oninput();input.focus()};
   button.onclick=async()=>{
    if(button.disabled)return;
    const job=lastAI={scope,busy:true,paint};paint(job);
