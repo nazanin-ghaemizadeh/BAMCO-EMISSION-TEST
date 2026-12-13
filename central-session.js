@@ -30,7 +30,7 @@
    const sentToken=token,headers={apikey:KEY,Authorization:'Bearer '+sentToken};
    if(body!==undefined)headers['Content-Type']=body instanceof Blob?(body.type||'application/octet-stream'):'application/json';
    if(prefer)headers.Prefer=prefer;
-   const response=await fetch(URL+(storage?'/storage/v1/':'/rest/v1/')+path,{method,headers,body:body===undefined?undefined:body instanceof Blob?body:JSON.stringify(body),cache:'no-store'});
+   const response=await fetch(URL+(path==='emission-dashboard-analysis'?'/functions/v1/':storage?'/storage/v1/':'/rest/v1/')+path,{method,headers,body:body===undefined?undefined:body instanceof Blob?body:JSON.stringify(body),cache:'no-store'});
    if(before!==generation)throw Error('Your signed-in account changed. Reopen this module.');
    return {response,sentToken};
   };
