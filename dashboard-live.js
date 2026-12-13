@@ -900,39 +900,31 @@
    for(const p of ALL){
     const values=rows.map(r=>phaseValue(r,p)),valid=values.filter(Number.isFinite);
     if(!valid.length)continue;
-    const limits=new Set();let assessedLimits=0,over=0,passOver=0,peak=-Infinity,peakDate;
+    const limits=new Set();let assessedLimits=0,over=0,passOver=0,peak=-Infinity,peakDate,peakTestId;const exceedances=[];
     rows.forEach((r,i)=>{
      const v=values[i],limit=limitValue(r,p);
      if(!Number.isFinite(v))return;
-     if(v>peak){peak=v;peakDate=r.date}
+     if(v>peak){peak=v;peakDate=r.date;peakTestId=r.id}
      if(!(limit>0))return;
      assessedLimits++;limits.add(limit);
-     if(v>limit){above.add(i);over++;if(outcome(r)==='Pass'){mismatch.add(i);passOver++}}
+     if(v>limit){above.add(i);over++;exceedances.push({testId:r.id,date:r.date,value:round(v),limit:round(limit),verdict:outcome(r)});if(outcome(r)==='Pass'){mismatch.add(i);passOver++}}
     });
     const m=correlations(rows,p),environment={};
     if(m)m.labels.slice(1).forEach((label,i)=>{const c=m.cells[0][i+1];if(c.r!=null)environment[label]={pearson:round(c.r),n:c.n,significant:c.mark?c.mark==='✓':null}});
-    pollutants[p]={unit:UNIT[p],combinedN:valid.length,mean:avg(valid),peak,peakDate,limits:[...limits],assessedLimits,over,passOver,
+    pollutants[p]={unit:UNIT[p],combinedN:valid.length,mean:avg(valid),peak,peakDate,peakTestId,limits:[...limits],assessedLimits,over,passOver,topExceedances:exceedances.sort((a,b)=>b.value/b.limit-a.value/a.limit).slice(0,3),
      urbanMean:avg(rows.map(r=>phaseValue(r,p,'p1'))),extraUrbanMean:avg(rows.map(r=>phaseValue(r,p,'p2'))),
      recent10Mean:valid.length>=10?avg(valid.slice(-10)):null,previous10Mean:valid.length>=20?avg(valid.slice(-20,-10)):null,
      environment,forecast:forecast(values)};
    }
    const grades=gradeShares(rows,[model]);
-   return {model,category:rows[0].category,firstDate:rows[0].date,lastDate:rows.at(-1).date,tests:rows.length,pass:result[1][1],fail:result[2][1],unknown:result[3][1],passRate:result[4][1],
+   return {model,category:rows[0].category,firstDate:rows[0].date,lastDate:rows.at(-1).date,latestTestId:rows.at(-1).id,tests:rows.length,pass:result[1][1],fail:result[2][1],unknown:result[3][1],passRate:result[4][1],
     last10AssessedPasses:assessed.length>=10?assessed.slice(-10).filter(r=>outcome(r)==='Pass').length:null,
     testsWithAnyExceedance:above.size,registeredPassWithExceedance:mismatch.size,pollutants,
-    latestGrades:[1,2].flatMap(stage=>{const t=EmissionGrades.evaluate(rows.at(-1),stage);if(t.error)return [];const i=[...EmissionGrades.grades,"Above G+"].indexOf(t.grade);return [{stage,grade:t.grade,co2:t.co2,next:EmissionGrades.grades[i-1]||null,target:t.values[i-1]??null}]}),meanCO2PerKg:avg(rows.map(co2Mass)),gradeCounts:grades?.rows.map(r=>({stage:r.stage,counts:Object.fromEntries(grades.grades.map((g,i)=>[g,r.counts[i]]))}))};
+    latestGrades:[1,2].flatMap(stage=>{const row=[...rows].reverse().find(r=>!EmissionGrades.evaluate(r,stage).error);if(!row)return [];const t=EmissionGrades.evaluate(row,stage),i=[...EmissionGrades.grades,"Above G+"].indexOf(t.grade),target=t.values[i-1]??null,gap=Number.isFinite(target)?Math.max(0,t.co2-target):null;return [{stage,testId:row.id,date:row.date,grade:t.grade,co2:t.co2,next:EmissionGrades.grades[i-1]||null,target,reductionGPerKm:gap,reductionPctOfCurrent:gap==null?null:round(100*gap/t.co2)}]}),meanCO2PerKg:avg(rows.map(co2Mass)),gradeCounts:grades?.rows.map(r=>({stage:r.stage,counts:Object.fromEntries(grades.grades.map((g,i)=>[g,r.counts[i]]))}))};
   }).filter(Boolean);
   return {vehicles};
  }
- const defaultEngineeringPrompt=`Review the filtered dashboard for each vehicle. Prioritize practical steps to pass the next emissions test and improve Stage 1 and Stage 2 CO₂ grades.
-
-1. Check any registered pass above a combined limit against the source report and units. Keep recorded verdicts separate from measured exceedances.
-2. Rank risks by exceedance rate, severity and recent trends. Cite counts, denominators and units. Compare urban and extra-urban results without applying combined limits to individual cycles.
-3. For each stage, use the latest valid CO₂ reading and its own next-grade threshold. Quantify the gap in g/km when possible. If already at grade A, focus on repeatability.
-4. Propose controlled tests changing one factor at a time. Specify what to hold constant, what to measure and a measurable acceptance criterion. Check for trade-offs with other pollutants.
-5. Flag small samples, missing data and uncertain hypotheses. Correlations do not prove causes. Use forecasts only as supporting evidence.
-
-Return a short English action table, highest priority first. Aim for 3–5 rows and include every selected vehicle.`;
+ const defaultEngineeringPrompt="Act as a senior Automotive Emissions, Powertrain Calibration, and Vehicle Homologation Engineer specializing in emission compliance, ECU/TCU calibration, combustion, exhaust aftertreatment, and fuel efficiency.\n\nAnalyze the filtered dashboard for each selected vehicle. Your objective is to identify likely engineering root causes, recommend practical corrective actions, increase the probability of passing the next official emissions test, and improve Stage 1 and Stage 2 CO₂ grades.\n\n**1. Data Integrity and Test Validity**\n\n- Verify recorded verdicts against measured combined emission values and applicable limits.\n- Flag any inconsistency for verification against the original test report, units, rounding rules, and applicable regulatory criteria.\n- Assess test repeatability, environmental conditions, sample size, missing values, and abnormal observations.\n- Do not exclude unfavorable results without technical justification.\n\n**2. Engineering Root Cause Analysis**\n\nEvaluate the most plausible causes of each observed emission pattern across the following areas, where applicable:\n\n- ECU calibration: air-fuel ratio, lambda control, fuel injection, ignition timing, cold-start enrichment, fuel trims, transient enrichment, and atmospheric compensation.\n- Engine hardware: injectors, spark plugs, ignition coils, compression, air intake, fuel pressure, oxygen sensors, MAP, MAF, and BARO sensors.\n- Exhaust aftertreatment: catalyst efficiency, light-off temperature, thermal management, catalyst aging, oxygen storage capacity, and exhaust leakage.\n- Transmission and energy efficiency: TCU calibration, gear-shift strategy, engine operating points, mechanical losses, rolling resistance, and fuel consumption.\n- Test conditions: temperature, pressure, humidity, soak duration, preconditioning, vehicle mass, fuel specification, dynamometer road-load settings, analyzer calibration, and driving-cycle conformity.\n- Production variability: component revisions, supplier changes, ECU/TCU software versions, vehicle mileage, and assembly inconsistencies.\n\nRank competing root cause hypotheses according to the available evidence. Classify diagnostic confidence as High, Medium, or Low. Never present an unverified hypothesis as a confirmed fault.\n\n**3. Emission Risk Assessment**\n\n- Prioritize pollutants based on exceedance frequency, exceedance magnitude, proximity to legal limits, recent trends, variability, and forecasted risk.\n- Cite actual numerical evidence, including counts, denominators, percentages, test IDs, dates, and units wherever available.\n- Compare urban and extra-urban emission patterns to identify operating conditions associated with elevated emissions.\n- Never apply combined emission limits directly to individual cycle results unless explicitly authorized by the applicable regulation.\n- Investigate simultaneous changes across pollutants and potential engineering trade-offs.\n- Treat correlations, change points, and forecasts as diagnostic evidence, not proof of causation.\n\n**4. Stage 1 and Stage 2 CO₂ Grade Improvement**\n\n- Evaluate each stage independently using its own applicable grading thresholds.\n- Use the latest valid CO₂ reading to calculate the exact reduction required in g/km and percentage terms to achieve the next grade.\n- Assess whether the required improvement is achievable through repeatability improvement, calibration optimization, or hardware and energy-efficiency improvements.\n- Identify practical measures to reduce fuel consumption without compromising emission compliance, drivability, durability, or safety.\n- If the vehicle already achieves Grade A, focus on maintaining repeatability and an adequate compliance margin.\n\n**5. Diagnostic Tests and Corrective Actions**\n\nFor each priority issue:\n\n- Identify the most likely engineering subsystem and specific technical parameters to investigate.\n- Recommend the simplest and most cost-effective diagnostic test first.\n- Specify which parameter should be measured or changed, which variables must remain constant, and which signals should be logged.\n- Where feasible, recommend controlled baseline-versus-modified A/B tests, changing only one factor at a time.\n- Propose a specific corrective action conditional on confirmation of the suspected root cause.\n- Define a measurable acceptance criterion for the next test and subsequent repeatability verification.\n- Evaluate potential adverse effects on other pollutants, CO₂, fuel consumption, drivability, and durability.\n- Do not recommend unauthorized changes to official driving cycles, vehicle loading, test procedures, emission-control functionality, or regulatory test conditions.\n- If essential diagnostic data are unavailable, explicitly identify the additional measurements required.\n\n**6. Output Requirements**\n\nReturn only a concise, engineering-oriented action table in English, ordered by descending priority.\n\nUse the following columns:\n\n| Priority | Observed Issue & Numerical Evidence | Suspected Root Cause & Confidence | Diagnostic Test | Corrective Action | Acceptance Criteria |\n\nProvide 3–5 actionable rows per selected vehicle. If multiple vehicles are selected, use a separate table under each vehicle name.\n\nAvoid generic recommendations such as “reduce emissions,” “improve engine performance,” or “conduct further tests.” Specify exactly what engineers should investigate, measure, validate, and correct.\n\nPrioritize regulatory compliance first, CO₂ grade improvement second, and long-term process stability third.\n\nBase all conclusions on available dashboard data. Do not invent measurements, test results, component failures, or regulatory requirements.";
  let promptDraft=defaultEngineeringPrompt;
  function aiPanel(){
   return `<article lang="en" dir="ltr" id="aiReview" style="background:white;border:1px solid #d5e6df;border-radius:18px;padding:clamp(15px,3vw,32px);color:#163f3a;box-shadow:0 6px 20px #163f3a08">
@@ -943,8 +935,9 @@ Return a short English action table, highest priority first. Aim for 3–5 rows 
   #aiReview .prompt-editor:focus-within{border-color:#2d8a70;box-shadow:0 0 0 3px #2688691a}
   #aiReview .prompt-editor label{display:flex;align-items:center;gap:10px;font:bold 17px 'Times New Roman';color:#165746;background:linear-gradient(110deg,#e6f5ee,#f6fbf9);border-bottom:1px solid #dcece5;padding:11px 17px;cursor:text}
   #aiReview .prompt-editor svg{background:#166a55;color:white;padding:7px;border-radius:10px;width:32px;height:32px;box-sizing:border-box}
-  #aiReview textarea{display:block;box-sizing:border-box;width:100%;height:auto;overflow:hidden;resize:none;min-height:100px;max-height:none;font:16px/1.65 'Times New Roman';background:linear-gradient(#fbfefc,#fff);color:#22433d;padding:15px clamp(14px,2vw,24px);border:0;outline:none;border-radius:0;scrollbar-width:thin;scrollbar-color:#75ae9c #eff7f3;caret-color:#147156}
+  #aiReview textarea{display:block;box-sizing:border-box;width:100%;height:300px;min-height:180px;max-height:55vh;overflow-y:auto;resize:vertical;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;font:16px/1.65 'Times New Roman';background:linear-gradient(#fbfefc,#fff);color:#22433d;padding:15px clamp(14px,2vw,24px);border:0;outline:none;border-radius:0;scrollbar-width:thin;scrollbar-color:#75ae9c #eff7f3;caret-color:#147156}
   #aiReview textarea,#aiReview .action-copy{text-align:justify;text-align-last:left;hyphens:auto}
+  @media(max-width:600px){#aiReview textarea{height:250px;max-height:48vh}}
   #aiReview .action-copy{display:block;width:100%;min-width:0}
   #aiReview table{border-collapse:separate;border-spacing:0;width:100%;table-layout:fixed;font:16px/1.45 'Times New Roman';border-radius:12px;overflow:hidden;border:1px solid #dbe8e4;color:#24463e}
   #aiReview th,#aiReview td{text-align:left;vertical-align:top;padding:13px 10px;overflow-wrap:anywhere;white-space:normal;border:0}
@@ -955,29 +948,28 @@ Return a short English action table, highest priority first. Aim for 3–5 rows 
   </style>
   <div style="font-size:23px;font-weight:bold;border-bottom:1px solid #dfebe6;padding-bottom:17px;overflow-wrap:anywhere">${esc([...state.vehicles].join(' · '))}</div>
   <div class="prompt-editor"><label for="aiPrompt"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-7M17 3a2.8 2.8 0 0 1 4 4L11 17l-5 1 1-5zM15 5l4 4"/></svg>Engineering prompt</label>
-  <textarea id="aiPrompt" maxlength="4000" required></textarea></div>
-  <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:12px"><small style="font-size:14px;color:#516b65;flex:1 1 240px">Your prompt, vehicle names, dates and filtered dashboard summaries will be sent to OpenAI.</small><button type="button" id="runDashboardAI" style="background:#156a56;border:0;color:white">✦ Analyze Dashboard</button></div>
+  <textarea id="aiPrompt" maxlength="12000" required></textarea></div>
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-top:12px"><small style="font-size:14px;color:#516b65;flex:1 1 240px">Your prompt, vehicle names, test IDs, dates and filtered dashboard summaries will be sent to OpenAI.</small><button type="button" id="runDashboardAI" style="background:#156a56;border:0;color:white">✦ Analyze Dashboard</button></div>
   <div id="dashboardAIResult" aria-live="polite"></div></article>`;
  }
  function actionTable(rows){
-  const cols=[['priority','Priority',10],['focus','Focus',14],['evidence','Evidence',23],['action','Recommended action',29],['verification','Verification',24]];
-  return '<h3 style="margin:24px 0 12px;color:#155f50">✦ GPT improvement plan</h3><table aria-label="GPT improvement plan"><thead><tr>'+cols.map(([,label,w])=>'<th scope="col" style="width:'+w+'%">'+label+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+cols.map(([k,label])=>{
-   const style=r.priority==='High'?'#ffebea;color:#a93240':r.priority==='Medium'?'#fff1d2;color:#8f5706':'#dcf4ea;color:#12654f';
-   return '<td data-label="'+label+'">'+(k==='priority'?'<span style="background:'+style+'">'+esc(r[k])+'</span>':k==='focus'?(state.vehicles.size>1?'<strong>'+esc(r.vehicle)+'</strong><br>':'')+esc(r[k]):'<span class="action-copy">'+esc(r[k])+'</span>')+'</td>';
-  }).join('')+'</tr>').join('')+'</tbody></table>';
+  const cols=[['priority','Priority',8],['issue','Observed Issue & Numerical Evidence',20],['cause','Suspected Root Cause & Confidence',20],['test','Diagnostic Test',18],['action','Corrective Action',18],['criteria','Acceptance Criteria',16]];
+  const header='<thead><tr>'+cols.map(([,label,w])=>'<th scope="col" style="width:'+w+'%">'+label+'</th>').join('')+'</tr></thead>';
+  const sections=[...state.vehicles].map(vehicle=>{
+   const items=rows.filter(r=>r.vehicle===vehicle);
+   if(!items.length)return '';
+   const title=state.vehicles.size>1?'<h4 style="margin:22px 0 10px;color:#155f50;font-size:19px">'+esc(vehicle)+'</h4>':'';
+   const body='<tbody>'+items.map(r=>'<tr>'+cols.map(([k,label])=>{
+    const style=r.priority==='High'?'#ffebea;color:#a93240':r.priority==='Medium'?'#fff1d2;color:#8f5706':'#dcf4ea;color:#12654f';
+    return '<td data-label="'+label+'">'+(k==='priority'?'<span style="background:'+style+'">'+esc(r[k])+'</span>':'<span class="action-copy">'+esc(r[k])+'</span>')+'</td>';
+   }).join('')+'</tr>').join('')+'</tbody>';
+   return title+'<div style="overflow-x:auto"><table aria-label="GPT improvement plan for '+esc(vehicle)+'">'+header+body+'</table></div>';
+  }).join('');
+  return '<h3 style="margin:24px 0 12px;color:#155f50">✦ GPT improvement plan</h3>'+sections;
  }
  function bindAI(list){
   const button=$('runDashboardAI'),out=$('dashboardAIResult'),input=$('aiPrompt');if(!button)return;
   input.value=promptDraft;
-  const grow=()=>{input.style.height='auto';input.style.height=Math.ceil(input.scrollHeight+2)+'px'};
-  grow();
-  input.addEventListener('input',grow);
-  if(window.ResizeObserver){
-   let width=input.clientWidth;
-   const observer=new ResizeObserver(()=>{if(input.clientWidth!==width){width=input.clientWidth;grow()}});
-   observer.observe(input);charts.push({destroy:()=>observer.disconnect()});
-  }
-  document.fonts?.ready.then(()=>{if(input.isConnected)grow()});
   const central=window.BamcoCentral;
   if(state.preview||!central?.ready()){button.disabled=input.disabled=true;out.textContent='Sign in through Task Management to analyze your dashboard.';return}
   const snapshot=dashboardSnapshot(list),scope=JSON.stringify([central.user()?.id,state.from,state.to,snapshot]);
@@ -997,7 +989,7 @@ Return a short English action table, highest priority first. Aim for 3–5 rows 
    let timer;
    try{
     const response=await Promise.race([central.request('emission-dashboard-analysis',{method:'POST',body:{...snapshot,prompt:input.value.trim()}}),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('timeout')),55000)})]);
-    if(!Array.isArray(response?.actions)||!response.actions.length||!response.actions.every(r=>['priority','vehicle','focus','evidence','action','verification'].every(k=>typeof r?.[k]==='string'&&r[k].trim())))throw Error(response?.error||'incomplete');
+    if(!Array.isArray(response?.actions)||!response.actions.length||!response.actions.every(r=>['priority','vehicle','issue','cause','test','action','criteria'].every(k=>typeof r?.[k]==='string'&&r[k].trim())))throw Error(response?.error||'incomplete');
     job.result=response.actions;
    }catch(e){
     let code=e.message;try{code=JSON.parse(code).error}catch{}
