@@ -10,7 +10,8 @@
   Pass:'<svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17" fill="#e5f4ec" stroke="#18804e" stroke-width="2"/><circle cx="14" cy="16" r="1.8" fill="#18804e"/><circle cx="26" cy="16" r="1.8" fill="#18804e"/><path d="M11.5 23 Q20 34 28.5 23" fill="none" stroke="#18804e" stroke-width="2.3" stroke-linecap="round"/></svg>',
   Fail:'<svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17" fill="#ffe7e7" stroke="#c34648" stroke-width="2"/><path d="M11 15 L16 16 M24 16 L29 15" fill="none" stroke="#c34648" stroke-width="2" stroke-linecap="round"/><circle cx="14" cy="18.5" r="1.5" fill="#c34648"/><circle cx="26" cy="18.5" r="1.5" fill="#c34648"/><path d="M13 29 Q20 21 27 29" fill="none" stroke="#c34648" stroke-width="2" stroke-linecap="round"/><path d="M29 20 Q25 26 29 27.5 Q33 26 29 20" fill="#d2575b"/></svg>'
  };
- const central=window.BamcoCentral;let connected=false,revisions={};
+ const central=window.BamcoCentral;
+ let connected=false,storedTests=new Map(),refreshVersion=0,proformaTest=null;
  let rows=[],draft=null,original=null,cleanDraft=null,mode='open',pendingFiles=[],inputIndex=0,storageError='',saving=false,lastTrigger=null,autoFilled={};
  let gradeInputSignature=null,gradeInputError='';
  let vehicleDefaults=[],defaultsReady=false,fixedFields=new Set(),defaultsBaseline='',defaultsRevision=null,pendingVehicle=null,registerVehicle='',currentPage=1,pageSize='20',autoPageSize=5;
@@ -31,12 +32,28 @@
  }
  function persist(data){/* Legacy device data remains untouched; confirmed records live in the database. */}
  async function refreshCentral(){
+  const version=++refreshVersion;
   const [records,presets]=await Promise.all([central.all('emission_tests'),central.all('emission_vehicle_defaults').then(data=>({data}),error=>({error}))]);
-  revisions=Object.fromEntries(records.map(r=>[r.id,r.revision]));rows=records.map(r=>normalize({...r.data,updatedAt:r.updated_at||r.data.updatedAt}));connected=true;storageError='';
+  if(version!==refreshVersion)return;
+  // Keep the original data alongside its revision. Display normalization may change legacy dates.
+  storedTests=new Map(records.map(r=>[r.id,r]));
+  rows=records.map(r=>normalize({...r.data,cells:{...r.data.cells},updatedAt:r.updated_at||r.data.updatedAt}));
+  connected=true;storageError='';
   defaultsReady=!presets.error;if(defaultsReady)vehicleDefaults=presets.data.filter(item=>item.model&&item.cells);
   render();refreshReferenceOptions();$('pageNotice').textContent=presets.error?'Vehicle defaults could not be loaded. Reopen from Task Management before creating a test.':'';
  }
- async function saveCentral(record,isNew,previousId=record.id){if(!connected||!central.ready())throw Error('Central connection is unavailable. Reopen from Task Management.');const payload={id:record.id,data:record,updated_by:central.user().id};if(isNew){payload.id=record.id;payload.created_by=central.user().id;}const path='emission_tests'+(isNew?'':'?id=eq.'+encodeURIComponent(previousId)+'&revision=eq.'+revisions[previousId]);const result=await central.request(path,{method:isNew?'POST':'PATCH',body:payload,prefer:'return=representation'});if(!result?.length)throw Error('This test changed on another device or access was removed. Reopen the latest record.');if(previousId!==record.id)delete revisions[previousId];revisions[record.id]=result[0].revision;}
+ async function saveCentral(record,isNew,previousId=record.id,revision=storedTests.get(previousId)?.revision){
+  if(!connected||!central.ready())throw Error('Central connection is unavailable. Reopen from Task Management.');
+  if(!isNew&&revision==null)throw Error('Refresh the test register before saving.');
+  const payload={id:record.id,data:record,updated_by:central.user().id};
+  if(isNew)payload.created_by=central.user().id;
+  const path='emission_tests'+(isNew?'':'?id=eq.'+encodeURIComponent(previousId)+'&revision=eq.'+revision);
+  const result=await central.request(path,{method:isNew?'POST':'PATCH',body:payload,prefer:'return=representation'});
+  if(!result?.length)throw Error('This test changed on another device or access was removed. Reopen the latest record.');
+  refreshVersion++;
+  if(previousId!==record.id)storedTests.delete(previousId);
+  storedTests.set(record.id,{...result[0],id:record.id,data:result[0].data??record});
+ }
 
  function stable(value){if(value===null||typeof value!=='object')return JSON.stringify(value);if(Array.isArray(value))return '['+value.map(stable).join(',')+']';return '{'+Object.keys(value).sort().map(k=>JSON.stringify(k)+':'+stable(value[k])).join(',')+'}'}
  function getPath(object,path){return path.split('.').reduce((v,k)=>v?.[k],object)}
@@ -53,6 +70,68 @@
   return failed?'Fail':assessed===applicable.length?'Pass':'Not assessed';
  }
  function statusHTML(r){const s=result(r);return s==='Pass'||s==='Fail'?'<span class="status-face '+s.toLowerCase()+'" role="img" aria-label="'+(s==='Pass'?'Pass · green smiling face':'Fail · red crying face')+'" title="'+esc(s)+'">'+FACES[s]+'<span>'+s+'</span></span>':'<span class="pending-status">Not assessed</span>'}
+ const invoiceNumber=record=>String(record.labProformaNumber??'').trim();
+ function proformaHTML(record){
+  const value=invoiceNumber(record);
+  const label=value?'Edit proforma invoice '+value:'Add proforma invoice number';
+  const mark=value?'M6.5 12.5 10.5 16.5 18 8.5':'M8 8l8 8M16 8l-8 8';
+  return '<button type="button" class="proforma-status'+(value?' is-issued':'')+'" data-action="proforma" data-id="'+esc(record.id)+'" aria-haspopup="dialog" aria-label="'+esc(label+' for test '+record.id)+'" title="'+esc(label)+'">'+
+   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+mark+'"/></svg>'+(value?'<bdi>'+esc(value)+'</bdi>':'')+'</button>';
+ }
+ function openProforma(id){
+  const test=storedTests.get(id);
+  if(!test||saving)return;
+  if(!connected||!central.ready()){central.ask();$('pageNotice').textContent='Reconnect to Task Management to enter a proforma invoice.';return;}
+  proformaTest=test;
+  const input=$('proformaNumber');
+  $('proformaTest').textContent='Test ID · '+id;
+  $('proformaError').textContent='';
+  input.value=invoiceNumber(test.data);
+  $('proformaDialog').showModal();
+  input.focus();input.select();
+ }
+ function closeProforma(){
+  const id=proformaTest?.id;
+  proformaTest=null;
+  $('proformaDialog').close();
+  $('proformaNumber').value='';$('proformaTest').textContent='';$('proformaError').textContent='';
+  // Rendering after a save replaces the original button.
+  const button=[...$('testRows').querySelectorAll('[data-action="proforma"]')].find(el=>el.dataset.id===id);
+  button?.focus({preventScroll:true});
+ }
+ function proformaBusy(busy){
+  saving=busy;
+  $('proformaNumber').readOnly=busy;
+  $('proformaForm').querySelectorAll('button').forEach(button=>button.disabled=busy);
+  $('saveProforma').textContent=busy?'Saving…':'Save';
+ }
+ async function saveProforma(event){
+  event.preventDefault();
+  if(!proformaTest||saving)return;
+  const {id,revision,data}=proformaTest;
+  const input=$('proformaNumber'),error=$('proformaError'),value=input.value.trim(),before=invoiceNumber(data);
+  if(!value){error.textContent='Enter the proforma invoice number.';input.focus();return;}
+  if(value===before){closeProforma();return;}
+  if(!connected||!central.ready()){central.ask();error.textContent='Reconnecting to Task Management. Try saving again once connected.';return;}
+  if(storedTests.get(id)?.revision!==revision){error.textContent='This test has changed. Close this window and reopen the latest test.';return;}
+  const at=new Date().toISOString();
+  const entry={key:'labProformaNumber',before:before||null,after:value,at,actor:central.user().id,section:-1};
+  const record={...data,labProformaNumber:value,updatedAt:at,history:[...(data.history||[]),entry]};
+  error.textContent='';proformaBusy(true);
+  try{
+   await saveCentral(record,false,id,revision);
+   if(!proformaTest)return;
+   rows=rows.map(row=>String(row.id)===id?{...row,labProformaNumber:value,updatedAt:at,history:record.history}:row);
+   render();closeProforma();
+   $('pageNotice').textContent='Proforma invoice saved for test '+id+'.';
+   window.dispatchEvent(new CustomEvent('bamco:emission-tests-updated',{detail:{id}}));
+  }catch(e){
+   if(proformaTest){
+    error.textContent='Could not save the proforma invoice. '+e.message;
+    if(connected&&central.ready())refreshCentral().catch(err=>{$('pageNotice').textContent='Refresh failed: '+err.message});
+   }
+  }finally{proformaBusy(false);}
+ }
  function render(){
   const models=[...new Set(rows.map(r=>String(r.model||'').trim()).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'en'));
   if(registerVehicle&&!models.includes(registerVehicle)){registerVehicle='';currentPage=1;}
@@ -66,14 +145,15 @@
    const index=start+offset;
    // Dated tests are displayed newest first. Undated tests follow all dated numbers.
    const rowNumber=index<datedCount?datedCount-index:index+1;
-   return '<tr><td>'+rowNumber+'</td><td class="test-id">'+esc(r.id)+'</td><td>'+esc(display(r.date))+'</td><td>'+esc(display(r.model))+'</td><td class="vin-cell">'+esc(String(r.cells?.C17??r.vin??'').trim()||'—')+'</td><td>'+statusHTML(r)+'</td><td><div class="row-actions"><button class="row-action open" data-action="open" data-id="'+esc(r.id)+'">Open</button><button class="row-action" data-action="edit" data-id="'+esc(r.id)+'">Edit</button><button class="row-action excel" data-action="excel" data-id="'+esc(r.id)+'">Excel</button><button class="row-action delete" data-action="delete" data-id="'+esc(r.id)+'">Delete</button></div></td></tr>';
-  }).join(''):(connected?'<tr><td colspan="7" class="empty-table">No tests recorded. Select Create Test to add a test.</td></tr>':'<tr><td colspan="7" class="empty-table">Connecting to the central database… Records are not available until the connection is confirmed.</td></tr>');
+   return '<tr><td>'+rowNumber+'</td><td class="test-id">'+esc(r.id)+'</td><td>'+esc(display(r.date))+'</td><td>'+esc(display(r.model))+'</td><td class="vin-cell">'+esc(String(r.cells?.C17??r.vin??'').trim()||'—')+'</td><td>'+statusHTML(r)+'</td><td><div class="row-actions"><button class="row-action open" data-action="open" data-id="'+esc(r.id)+'">Open</button><button class="row-action" data-action="edit" data-id="'+esc(r.id)+'">Edit</button><button class="row-action excel" data-action="excel" data-id="'+esc(r.id)+'">Excel</button><button class="row-action delete" data-action="delete" data-id="'+esc(r.id)+'">Delete</button></div></td><td class="proforma-cell">'+proformaHTML(r)+'</td></tr>';
+  }).join(''):(connected?'<tr><td colspan="8" class="empty-table">No tests recorded. Select Create Test to add a test.</td></tr>':'<tr><td colspan="8" class="empty-table">Connecting to the central database… Records are not available until the connection is confirmed.</td></tr>');
   $('createTest').disabled=false;if(storageError)$('pageNotice').textContent=storageError;
-  document.querySelectorAll('#testRows tr').forEach(tr=>{if(tr.cells.length===7)['No.','Test ID','Date','Vehicle','Chassis No. (VIN)','Status','Action'].forEach((label,index)=>tr.cells[index].dataset.label=label)});
+  const labels=[...document.querySelectorAll('.register-table thead th')].map(th=>th.textContent);
+  document.querySelectorAll('#testRows tr').forEach(tr=>{if(tr.cells.length===labels.length)labels.forEach((label,index)=>tr.cells[index].dataset.label=label)});
   $('pageSummary').textContent=ordered.length?'Showing '+(start+1)+'–'+Math.min(start+size,ordered.length)+' of '+ordered.length+' tests':'0 tests';
   $('pageIndicator').textContent='Page '+currentPage+' of '+pages;$('previousPage').disabled=currentPage===1;$('nextPage').disabled=currentPage===pages;
  }
- function rowsPerPage(){if(pageSize!=='auto')return Number(pageSize);if($('registerPanel').hidden)return autoPageSize;const top=$('registerPanel').getBoundingClientRect().top;return autoPageSize=Math.max(1,Math.min(12,Math.floor((window.innerHeight-top-142)/(window.innerWidth<=760?335:76))))}
+ function rowsPerPage(){if(pageSize!=='auto')return Number(pageSize);if($('registerPanel').hidden)return autoPageSize;const top=$('registerPanel').getBoundingClientRect().top;return autoPageSize=Math.max(1,Math.min(12,Math.floor((window.innerHeight-top-142)/(window.innerWidth<=760?360:window.innerWidth<=1110?95:76))))}
  function latinDigits(value){return String(value??'').replace(/[۰-۹]/g,c=>String('۰۱۲۳۴۵۶۷۸۹'.indexOf(c))).replace(/[٠-٩]/g,c=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(c)))}
  function solarDate(value){const text=latinDigits(value).trim(),match=text.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);if(!match)return text;if(Number(match[1])<1700)return match[1]+'/'+match[2].padStart(2,'0')+'/'+match[3].padStart(2,'0');const date=new Date(Date.UTC(+match[1],+match[2]-1,+match[3],12));const parts=new Intl.DateTimeFormat('en-US-u-ca-persian',{timeZone:'Asia/Tehran',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(date);return ['year','month','day'].map(type=>parts.find(p=>p.type===type).value).join('/');}
  function dateSortKey(value){const m=solarDate(value).match(/^(\d{4})\/(\d{2})\/(\d{2})$/);return m?Number(m.slice(1).join('')):0}
@@ -247,7 +327,7 @@
    for(const item of plans){
     if(item.plan.assessed)assessed++;
     if(!item.plan.changes.length){unchanged++;continue;}
-    revisions[item.id]=item.revision;await saveCentral(item.plan.record,false);updated++;
+    await saveCentral(item.plan.record,false,item.id,item.revision);updated++;
     notice('Updating '+model+': '+updated+' tests saved…');
    }
    await refreshCentral();window.dispatchEvent(new CustomEvent('bamco:emission-tests-updated'));
@@ -311,7 +391,8 @@
  }
  async function remove(){
   if(!original||saving)return;try{const latest=getSaved();if(!latest)throw Error(storageError);const current=latest.find(r=>r.id===original.id);if(!current||stable(current)!==stable(original))throw Error('This test changed in another window. Reopen it before deleting.');
-   const deleted=await central.request('emission_tests?id=eq.'+encodeURIComponent(original.id)+'&revision=eq.'+revisions[original.id],{method:'DELETE',prefer:'return=representation'});if(!deleted?.length)throw Error('Delete not confirmed. Refresh the latest record.');
+   const deleted=await central.request('emission_tests?id=eq.'+encodeURIComponent(original.id)+'&revision=eq.'+storedTests.get(original.id)?.revision,{method:'DELETE',prefer:'return=representation'});if(!deleted?.length)throw Error('Delete not confirmed. Refresh the latest record.');
+   refreshVersion++;storedTests.delete(original.id);
    const next=latest.filter(r=>r.id!==original.id);persist(next);rows=next;render();$('pageNotice').textContent=original.id+' deleted.';finishClose();
   }catch(e){notice('Could not delete: '+e.message,true)}
  }
@@ -323,7 +404,16 @@
  $('pageSize').onchange=event=>{pageSize=event.target.value;currentPage=1;render()};
  $('registerTab').addEventListener('click',()=>setTimeout(render,0));window.addEventListener('load',()=>render());
  let resizeTimer;window.addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{if(pageSize==='auto')render()},100)});
- $('testRows').onclick=event=>{const action=event.target.closest('[data-action]');if(action){if(action.dataset.action==='excel'){window.BAMCOExcel?.exportOne(action.dataset.id);return}open(action.dataset.action,action.dataset.id,action)}};
+ $('testRows').onclick=event=>{
+  const action=event.target.closest('[data-action]');if(!action)return;
+  if(action.dataset.action==='proforma')return openProforma(action.dataset.id);
+  if(action.dataset.action==='excel')return window.BAMCOExcel?.exportOne(action.dataset.id);
+  open(action.dataset.action,action.dataset.id,action);
+ };
+ $('proformaForm').onsubmit=saveProforma;
+ $('closeProforma').onclick=$('cancelProforma').onclick=closeProforma;
+ $('proformaDialog').addEventListener('cancel',event=>{event.preventDefault();if(!saving)closeProforma()});
+ $('proformaNumber').oninput=()=>{$('proformaError').textContent=''};
  $('closeDialog').onclick=close;$('cancelDialog').onclick=close;
  $('testDialog').addEventListener('cancel',event=>{event.preventDefault();if(!closeVehiclePicker())close()});
  $('keepEditing').onclick=()=>{pendingVehicle=null;$('discardDialog').close()};$('discardChanges').onclick=()=>{if(pendingVehicle!==null){const next=pendingVehicle;pendingVehicle=null;$('discardDialog').close();loadDefaults(next)}else finishClose()};
@@ -356,13 +446,13 @@
  });
  $('dialogBody').addEventListener('click',event=>{const option=event.target.closest('[data-default-model]');if(option){chooseDefaultsVehicle(option.dataset.defaultModel);return;}if(event.target.closest('#clearFixedFields')){collect();fixedFields.clear();const top=$('dialogBody').scrollTop;renderDialog();$('dialogBody').scrollTop=top;return;}const button=event.target.closest('[data-download]');if(button)downloadFile(button.dataset.download)});
  window.addEventListener('storage',event=>{if(!connected&&event.key===KEY){const latest=getSaved();if(latest){rows=latest;render();if(draft&&original&&stable(rows.find(r=>r.id===original.id))!==stable(original))notice('This test changed in another window. Review the latest saved record before saving.',true)}}});
- window.addEventListener('beforeunload',event=>{if(dirty()){event.preventDefault();event.returnValue=''}});
+ window.addEventListener('beforeunload',event=>{if(dirty()||(proformaTest&&$('proformaNumber').value.trim()!==invoiceNumber(proformaTest.data))){event.preventDefault();event.returnValue=''}});
  window.addEventListener('bamco:central-ready',()=>refreshCentral().catch(error=>{connected=false;storageError=error.message;render()}));
  window.addEventListener('bamco:central-reconnecting',event=>{connected=false;storageError=event.detail.message;render();if(draft)notice('Reconnecting to Task Management. Your unsaved form is kept here.');});
- window.addEventListener('bamco:central-locked',event=>{connected=false;rows=[];vehicleDefaults=[];defaultsReady=false;storageError=event.detail.message;render();if(draft)finishClose();});
+ window.addEventListener('bamco:central-locked',event=>{refreshVersion++;connected=false;storedTests.clear();if(proformaTest)closeProforma();rows=[];vehicleDefaults=[];defaultsReady=false;storageError=event.detail.message;render();if(draft)finishClose();});
  $('pageNotice').textContent='';
  render();if(central.ready())refreshCentral().catch(error=>{storageError=error.message;render()});
- setInterval(()=>{if(connected&&!draft&&!saving&&document.visibilityState==='visible')refreshCentral().catch(error=>{$('pageNotice').textContent='Refresh failed: '+error.message})},30000);
+ setInterval(()=>{if(connected&&!draft&&!proformaTest&&!saving&&document.visibilityState==='visible')refreshCentral().catch(error=>{$('pageNotice').textContent='Refresh failed: '+error.message})},30000);
  // Pure record-result logic for validation without modifying saved records.
  window.EmissionRegisterMath={result,corrected};
  window.EmissionImportRecord=async record=>{

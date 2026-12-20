@@ -118,11 +118,20 @@ body.dialog-open{overflow:hidden}
 .test-toolbar>button{flex:0 1 auto;width:auto;min-width:132px;padding:10px 12px;font-size:15px}
 .table-scroll{overflow:visible}
 .register-table{min-width:0;width:100%}
-.register-table .col-no{width:4%}.register-table .col-id{width:19%}.register-table .col-date{width:10%}.register-table .col-vehicle{width:14%}.register-table .col-vin{width:20%}.register-table .col-status{width:9%}.register-table .col-action{width:24%}
+.register-table .col-no{width:4%}.register-table .col-id{width:18.5%}.register-table .col-date{width:9%}.register-table .col-vehicle{width:12%}.register-table .col-vin{width:15.5%}.register-table .col-status{width:8%}.register-table .col-action{width:21%}.register-table .col-proforma{width:12%}
 .register-table th{padding:14px 10px}.register-table td{padding:10px;height:76px}
 .register-table .vin-cell{white-space:normal;overflow-wrap:anywhere}
 .register-table .row-actions{gap:5px;flex-wrap:wrap}
 .register-table .row-action{font-size:14px;padding:7px 9px;border-radius:10px}
+@media(min-width:761px) and (max-width:1260px){
+ .register-table :is(td,th){padding-inline:5px}
+ .register-table .row-action{padding:6px}
+}
+@media(min-width:761px) and (max-width:1110px){
+ .register-table .row-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px}
+ .register-table .row-action{min-height:30px;padding:4px}
+ .register-table .col-no{width:5%}.register-table .col-id{width:17%}.register-table .col-vin{width:17%}.register-table .col-date{width:11%}.register-table .col-action{width:18%}
+}
 .register-pagination{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:66px;padding:12px 18px;border-top:1px solid #e3ece6;background:#fbfdfc;font-size:14px;color:#5a7767}
 .register-pagination p{margin:0}.pagination-controls{display:flex;align-items:center;gap:13px}.pagination-controls>span{white-space:nowrap}.register-pagination button:disabled{opacity:.4;cursor:default}
 .page-size{display:flex;align-items:center;gap:8px;margin-left:auto}.page-size select{border:1px solid #d6e5dc;border-radius:9px;padding:7px 10px;color:#315d48;background:#fff}
@@ -134,7 +143,7 @@ body.dialog-open{overflow:hidden}
 .default-field.is-fixed th{background:#e8f5ed}.default-field.is-fixed .fixed-toggle{border-color:#b9d8c6;color:#216c4d}
 .record-section h3{border-bottom-color:#dbe6de}.field-table{border-collapse:separate;border-spacing:0;border:1px solid #dce7df;border-radius:14px;overflow:hidden}.field-table th,.field-table td{border:0;border-bottom:1px solid #e5ece7}.field-table th{border-right:1px solid #e5ece7}.field-table tr:last-child>*{border-bottom:0}
 @media(max-width:1100px){.workspace-nav{grid-template-columns:170px 1fr}.test-toolbar{grid-column:1/-1;justify-content:flex-end}.test-toolbar>button{flex:1}.register-table .row-actions{gap:4px}.register-table .row-action{padding:6px}}
-@media(max-width:760px){.workspace-nav{position:static;grid-template-columns:1fr}.nav-identity{display:none}.nav-links{justify-content:center}.workspace-nav-link{flex:1}.test-toolbar{display:grid;grid-template-columns:1fr 1fr;width:100%}.test-toolbar>button{width:100%;min-width:0;white-space:normal;height:44px}.register-table colgroup,.register-table thead{display:none}.register-table,.register-table tbody{display:block;width:100%}.register-table tr{display:grid;grid-template-columns:1fr 1fr;padding:12px;border-bottom:1px solid #e1ebe4;gap:9px 14px}.register-table td{display:block;width:auto!important;height:auto;padding:0!important;border:0;text-align:left!important;font-size:15px;min-width:0}.register-table td:before{content:attr(data-label);display:block;color:#749080;font-size:12px;font-weight:400;margin-bottom:4px}.register-table td:nth-child(2),.register-table td:nth-child(5),.register-table td:last-child{grid-column:1/-1}.register-table td:first-child{grid-row:1;grid-column:2;text-align:right!important}.register-table td:nth-child(6){grid-row:1;grid-column:1}.register-table td:nth-child(6):before{display:none}.status-face{flex-direction:row;gap:8px}.status-face svg{width:28px;height:28px}.register-table .row-actions{justify-content:flex-start}.register-table .row-action{flex:1;padding:8px}.register-pagination{flex-wrap:wrap;padding:12px;gap:12px}.page-size{margin-left:auto}.pagination-controls{width:100%;justify-content:space-between}.fixed-toggle{float:none;margin:8px 0 0;display:flex!important;width:max-content}.field-table :is(input:not([type=checkbox]),select,textarea){padding:9px}.defaults-summary{align-items:flex-start}.preset-help{font-size:14px}}
+@media(max-width:760px){.workspace-nav{position:static;grid-template-columns:1fr}.nav-identity{display:none}.nav-links{justify-content:center}.workspace-nav-link{flex:1}.test-toolbar{display:grid;grid-template-columns:1fr 1fr;width:100%}.test-toolbar>button{width:100%;min-width:0;white-space:normal;height:44px}.register-table colgroup,.register-table thead{display:none}.register-table,.register-table tbody{display:block;width:100%}.register-table tr{display:grid;grid-template-columns:1fr 1fr;padding:12px;border-bottom:1px solid #e1ebe4;gap:9px 14px}.register-table td{display:block;width:auto!important;height:auto;padding:0!important;border:0;text-align:left!important;font-size:15px;min-width:0}.register-table td:before{content:attr(data-label);display:block;color:#749080;font-size:12px;font-weight:400;margin-bottom:4px}.register-table td:nth-child(2),.register-table td:nth-child(5),.register-table td:nth-child(7),.register-table td:last-child{grid-column:1/-1}.register-table td:first-child{grid-row:1;grid-column:2;text-align:right!important}.register-table td:nth-child(6){grid-row:1;grid-column:1}.register-table td:nth-child(6):before{display:none}.status-face{flex-direction:row;gap:8px}.status-face svg{width:28px;height:28px}.register-table .row-actions{justify-content:flex-start}.register-table .row-action{flex:1;padding:8px}.register-pagination{flex-wrap:wrap;padding:12px;gap:12px}.page-size{margin-left:auto}.pagination-controls{width:100%;justify-content:space-between}.fixed-toggle{float:none;margin:8px 0 0;display:flex!important;width:max-content}.field-table :is(input:not([type=checkbox]),select,textarea){padding:9px}.defaults-summary{align-items:flex-start}.preset-help{font-size:14px}}
 
 /* Searchable vehicle menu, styled consistently with the form. */
 .vehicle-picker-label{display:block;font-weight:700;margin-bottom:8px}
@@ -166,3 +175,29 @@ body.dialog-open{overflow:hidden}
 @media(max-width:760px){.defaults-summary{flex-wrap:wrap}.defaults-summary-actions{margin-left:auto}}
 
 .register-filters{display:flex;align-items:center;gap:12px;padding:14px 18px;background:#f7fbf9;border-bottom:1px solid #dce9e3;flex-wrap:wrap}.register-filters label{font-weight:700;color:#315d50}.register-filters select{font:inherit;color:#245e4e;background:#fff;border:1px solid #cfe2d9;border-radius:12px;min-height:42px;width:260px;max-width:100%;padding:8px 14px;cursor:pointer}.register-filters select:focus-visible{outline:2px solid #83bca6;outline-offset:2px}@media(max-width:600px){.register-filters select{flex:1;min-width:0}}
+
+/* Lab proforma status and number belong to the test, independently of Pass/Fail. */
+.proforma-status{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;max-width:100%;min-width:44px;min-height:44px;padding:2px 0;border:0;border-radius:12px;background:transparent;color:#c04c5b;vertical-align:middle}
+.proforma-status svg{display:block;width:34px;height:34px;flex:none;border-radius:50%;background:#fff0f2;border:1.5px solid #efb6bd;stroke:currentColor;fill:none;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round;transition:box-shadow .16s,background .16s}
+.proforma-status:hover svg,.proforma-status:focus-visible svg{background:#ffe5e9;box-shadow:0 0 0 4px #fff2f4}
+.proforma-status.is-issued{color:#14744d}
+.proforma-status.is-issued svg{width:30px;height:30px;background:#e6f6ed;border-color:#94d0af}
+.proforma-status.is-issued:hover svg,.proforma-status.is-issued:focus-visible svg{background:#d7f0e2;box-shadow:0 0 0 4px #eff9f3}
+.proforma-status bdi{max-width:100%;overflow-wrap:anywhere;line-height:1.15;font-size:13px;font-weight:700;font-variant-numeric:tabular-nums}
+#proformaDialog{width:min(430px,94vw);padding:0;border:1px solid #d5e6db;border-radius:18px;background:#fff;box-shadow:0 20px 70px #0e332d38;max-height:92dvh}
+#proformaDialog .dialog-header{padding:20px 22px}
+#proformaTest{margin:6px 0 0;font-size:14px;letter-spacing:normal;color:#4f6e60;font-weight:400;overflow-wrap:anywhere}
+.proforma-fields{padding:22px}
+.proforma-fields label{display:block;font-weight:700;color:#254d40;margin-bottom:8px}
+#proformaNumber{width:100%;border:1px solid #bfd6ca;border-radius:10px;padding:12px 14px;background:#fff;color:var(--ink);font-size:17px}
+#proformaNumber:focus{border-color:var(--green);outline:3px solid #206c561b;outline-offset:0}
+#proformaError{margin:12px 0 0;color:#a52c3b;line-height:1.4;overflow-wrap:anywhere}
+#proformaError:empty{display:none}
+#proformaForm .dialog-actions{padding:0 22px 22px}
+#proformaForm button:disabled{opacity:.6;cursor:wait}
+@media(max-width:760px){
+ .register-table .proforma-cell:not(.empty-table){display:flex;align-items:center;gap:12px;border-top:1px solid #e8f0ea;padding-top:5px!important}
+ .proforma-cell::before{margin-bottom:0!important;flex:none}
+ .proforma-status{min-width:0;flex-direction:row;gap:8px;padding:4px 5px}
+ .proforma-status bdi{min-width:0;text-align:left;font-size:14px}
+}
